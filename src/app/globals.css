@@ -1,0 +1,619 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  --font-mono: "Arimo", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+}
+
+/* ==========================================================================
+   WK ENGLISH — Juice AI (juice-1) Swiss Editorial Design System
+   North Star: Pinterest Editorial × Modern Swiss Typography × Zero Box Prisons
+   ========================================================================== */
+
+:root {
+  --background: #FFFFFF;
+  --foreground: #111113;
+  --card: #FFFFFF;
+  --card-foreground: #111113;
+  --popover: #FFFFFF;
+  --popover-foreground: #111113;
+  --primary: #111113;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F4F5F7;
+  --secondary-foreground: #111113;
+  --muted: #F7F7F8;
+  --muted-foreground: #666666;
+  --accent: #F4F5F7;
+  --accent-foreground: #111113;
+  --destructive: #9A524C;
+  --border: #DDDDDD;
+  --input: #D4D6DC;
+  --ring: #111113;
+  --radius: 0px;
+
+  /* Juice AI Shared Editorial Tokens */
+  --wk-canvas: #E9EBEF;
+  --wk-paper: #FFFFFF;
+  --wk-pale: #F7F7F8;
+  --wk-hover: #F4F5F7;
+  --wk-obsidian: #111113;
+  --wk-hover-dark: #444444;
+  --wk-ink: #08090A;
+  --wk-ink-secondary: #333333;
+  --wk-ink-muted: #666666;
+  --wk-ink-subtle: #888888;
+  --wk-rule: #EEEEEE;
+  --wk-rule-main: #DDDDDD;
+  --wk-rule-strong: #D4D6DC;
+
+  /* Muted Pastel Status Chips (WK_DESIGN_GUIDE §4.5 & Juice AI) */
+  --chip-live-bg: #EDF5F1;
+  --chip-live-fg: #3A6B56;
+  --chip-retest-bg: #FBF5EC;
+  --chip-retest-fg: #8C6A3D;
+  --chip-weak-bg: #FCF2F1;
+  --chip-weak-fg: #9A524C;
+  --dot-sage: #789B86;
+
+  /* Editorial Fonts */
+  --font-display: "Arimo", "Pretendard", sans-serif;
+  --font-serif: "Noto Serif KR", Georgia, serif;
+  --font-ko: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  --ease-out-firm: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Admin Console Swiss Editorial Ledger Theme (from Juice AI gen_EjFpApJ9fYusnks1Il8C8O4c) ── */
+.admin-theme {
+  --background: #E9EBEF;
+  --foreground: #08090A;
+  --card: #FFFFFF;
+  --card-foreground: #08090A;
+  --popover: #FFFFFF;
+  --popover-foreground: #08090A;
+  --primary: #111113;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F4F5F7;
+  --secondary-foreground: #08090A;
+  --muted: #F4F5F7;
+  --muted-foreground: #666666;
+  --accent: #F4F5F7;
+  --accent-foreground: #08090A;
+  --destructive: #9A524C;
+  --destructive-foreground: #FFFFFF;
+  --border: #EEEEEE;
+  --input: #D4D6DC;
+  --ring: #111113;
+  color-scheme: light !important;
+  color: #08090A !important;
+  background-color: #E9EBEF !important;
+  background-image: none !important;
+}
+
+.admin-theme [data-slot="card"] {
+  background-color: #FFFFFF !important;
+  color: #08090A !important;
+  border-color: #EEEEEE !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.admin-theme [data-slot="card-title"] {
+  color: #08090A !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+}
+
+.admin-theme [data-slot="card-description"] {
+  color: #666666 !important;
+}
+
+.admin-theme [data-slot="button"] {
+  border-radius: 0 !important;
+  letter-spacing: -0.01em;
+}
+
+.admin-theme [data-slot="button"][data-variant="outline"],
+.admin-theme button.border-border,
+.admin-theme a.border-border {
+  background-color: #FFFFFF !important;
+  color: #08090A !important;
+  border-color: #D4D6DC !important;
+}
+
+.admin-theme [data-slot="button"][data-variant="outline"]:hover,
+.admin-theme button.border-border:hover,
+.admin-theme a.border-border:hover {
+  background-color: #F4F5F7 !important;
+  border-color: #08090A !important;
+}
+
+.admin-theme [data-slot="input"],
+.admin-theme [data-slot="textarea"],
+.admin-theme input,
+.admin-theme textarea,
+.admin-theme select {
+  color: #08090A !important;
+  background-color: #FFFFFF !important;
+  border-color: #D4D6DC !important;
+  border-radius: 0 !important;
+}
+
+.admin-theme [data-slot="input"]::placeholder,
+.admin-theme [data-slot="textarea"]::placeholder,
+.admin-theme input::placeholder,
+.admin-theme textarea::placeholder {
+  color: #888888 !important;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    box-sizing: border-box;
+  }
+
+  html {
+    font-family: var(--font-ko);
+    color-scheme: light;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: #FFFFFF;
+    color: #111113;
+    min-height: 100vh;
+    word-break: keep-all;
+    overflow-x: hidden;
+  }
+}
+
+/* ==========================================================================
+   Juice AI Admin Ledger Classes (1:1 from gen_EjFpApJ9fYusnks1Il8C8O4c)
+   ========================================================================== */
+.ja-shell {
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+  background-color: var(--wk-canvas);
+}
+
+.ja-rail {
+  width: 48px;
+  flex-shrink: 0;
+  background-color: var(--wk-obsidian);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  z-index: 30;
+}
+
+.ja-rail-brand {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  font-weight: 800;
+  font-style: italic;
+  font-size: 13px;
+  letter-spacing: -1.2px;
+  transform: skewX(-8deg);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  user-select: none;
+}
+
+.ja-rail-btn {
+  width: 48px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #66666B;
+  position: relative;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.ja-rail-btn:hover {
+  color: #D4D5DA;
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.ja-rail-btn.active {
+  color: #FFFFFF;
+}
+
+.ja-rail-btn.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background-color: #FFFFFF;
+}
+
+.ja-canvas-area {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 24px 48px;
+  display: flex;
+  justify-content: center;
+}
+
+.ja-sheet {
+  width: 100%;
+  max-width: 1320px;
+  background-color: #FFFFFF;
+  border: 1px solid #D4D6DC;
+  display: flex;
+  flex-direction: column;
+}
+
+.ja-wk-mark {
+  font-size: 30px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -2.2px;
+  line-height: 1;
+  color: #111113;
+  display: inline-block;
+  transform: skewX(-8deg);
+}
+
+.ja-editorial-title {
+  font-family: var(--font-serif);
+  font-weight: 200;
+  font-size: 30px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: #08090A;
+}
+
+.ja-section-title {
+  font-family: var(--font-serif);
+  font-weight: 200;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  color: #08090A;
+}
+
+.ja-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid #EEEEEE;
+}
+
+.ja-workflow-cell {
+  padding: 24px 24px 24px 0;
+  border-bottom: 1px solid #EEEEEE;
+  border-right: 1px solid #EEEEEE;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  transition: background-color 120ms ease;
+}
+
+.ja-workflow-cell:nth-child(3n) {
+  border-right: none;
+  padding-right: 0;
+}
+
+.ja-workflow-cell:nth-child(3n + 2),
+.ja-workflow-cell:nth-child(3n) {
+  padding-left: 24px;
+}
+
+.ja-workflow-cell:hover {
+  background-color: #F4F5F7;
+}
+
+@media (max-width: 1024px) {
+  .ja-workflow-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ja-workflow-cell:nth-child(3n) {
+    border-right: 1px solid #EEEEEE;
+    padding-right: 24px;
+  }
+  .ja-workflow-cell:nth-child(2n) {
+    border-right: none;
+    padding-right: 0;
+  }
+  .ja-workflow-cell:nth-child(odd) {
+    padding-left: 0;
+  }
+  .ja-workflow-cell:nth-child(even) {
+    padding-left: 24px;
+  }
+}
+
+@media (max-width: 768px) {
+  .ja-rail {
+    width: 40px;
+  }
+  .ja-rail-btn {
+    width: 40px;
+  }
+  .ja-canvas-area {
+    padding: 12px 12px 32px;
+  }
+  .ja-editorial-title {
+    font-size: 23px;
+  }
+  .ja-workflow-grid {
+    grid-template-columns: 1fr;
+  }
+  .ja-workflow-cell,
+  .ja-workflow-cell:nth-child(odd),
+  .ja-workflow-cell:nth-child(even) {
+    border-right: none;
+    padding: 20px 0;
+  }
+}
+
+/* ==========================================================================
+   Juice AI Student Portal Editorial Classes (1:1 from gen_mr8HlRn018hryBNEYoMnbRSj)
+   ========================================================================== */
+.jp-container {
+  width: 100%;
+  max-width: 1250px;
+  margin: 0 auto;
+  padding-left: 32px;
+  padding-right: 32px;
+}
+
+@media (max-width: 700px) {
+  .jp-container {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+}
+
+.jp-hero-wordmark {
+  font-family: var(--font-display);
+  font-size: clamp(54px, 11.5vw, 152px);
+  line-height: 1;
+  font-weight: 700;
+  color: #111113;
+  letter-spacing: -0.045em;
+  display: inline-block;
+  transform: scaleX(1.06);
+  transform-origin: left center;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.jp-display-title {
+  font-family: var(--font-ko);
+  font-size: clamp(28px, 3.8vw, 48px);
+  line-height: 1.12;
+  font-weight: 700;
+  color: #111113;
+  letter-spacing: -0.035em;
+}
+
+.jp-score-digit {
+  font-family: var(--font-display);
+  font-size: clamp(48px, 6vw, 80px);
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: #111113;
+  font-variant-numeric: tabular-nums;
+}
+
+.jp-footer-giant {
+  font-family: var(--font-display);
+  font-size: clamp(46px, 13vw, 180px);
+  line-height: 0.92;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  color: #FFFFFF;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* ==========================================================================
+   Shared Swiss Hairline Utility Aliases (Keeps all deep subpages crisp & unified)
+   ========================================================================== */
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .wk-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wk-serif {
+    font-family: var(--font-serif);
+  }
+
+  .wk-display {
+    font-family: var(--font-display);
+  }
+
+  .wk-canvas,
+  .ag-bg,
+  .y2k-bg {
+    background-color: #FFFFFF;
+    color: #111113;
+    color-scheme: light;
+  }
+
+  .wk-bento,
+  .ag-glass,
+  .y2k-glass {
+    background-color: #FFFFFF;
+    color: #111113;
+    border: 1px solid #DDDDDD;
+    border-radius: 0;
+  }
+
+  .wk-bento-interactive,
+  .ag-glass-interactive {
+    background-color: #FFFFFF;
+    color: #111113;
+    border: 1px solid #DDDDDD;
+    border-radius: 0;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .wk-bento-interactive:hover,
+  .ag-glass-interactive:hover {
+    background-color: #F7F7F8;
+    border-color: #111113;
+  }
+
+  .wk-obsidian-card {
+    background-color: #111113;
+    color: #FFFFFF;
+    border: 1px solid #111113;
+    border-radius: 0;
+  }
+
+  .wk-btn-dark,
+  .ag-btn-primary,
+  .y2k-btn {
+    background-color: #111113;
+    color: #FFFFFF;
+    font-weight: 600;
+    border-radius: 0;
+    transition: background-color 140ms ease, transform 80ms ease;
+  }
+
+  .wk-btn-dark:hover:not(:disabled),
+  .ag-btn-primary:hover:not(:disabled),
+  .y2k-btn:hover:not(:disabled) {
+    background-color: #333333;
+  }
+
+  .wk-btn-dark:active:not(:disabled),
+  .ag-btn-primary:active:not(:disabled),
+  .y2k-btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .wk-btn-light,
+  .ag-btn-secondary {
+    background-color: #FFFFFF;
+    color: #111113;
+    font-weight: 500;
+    border: 1px solid #666666;
+    border-radius: 0;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .wk-btn-light:hover:not(:disabled),
+  .ag-btn-secondary:hover:not(:disabled) {
+    border-color: #111113;
+    background-color: #F4F5F7;
+  }
+
+  .y2k-gradient-border-2xl {
+    padding: 0;
+    border-radius: 0;
+    border: 1px solid #111113;
+    background: #FFFFFF;
+  }
+
+  .y2k-glow {
+    box-shadow: none;
+  }
+
+  .section-header {
+    font-size: 12px;
+    font-weight: 500;
+    color: #777777;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-family: var(--font-ko);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .stat-number {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Muted Pastel Status Chips (WK_DESIGN_GUIDE §4.5) */
+  .wk-chip-live {
+    background-color: #EDF5F1;
+    color: #3A6B56;
+    border: none;
+  }
+
+  .wk-chip-amber {
+    background-color: #FBF5EC;
+    color: #8C6A3D;
+    border: none;
+  }
+
+  .wk-chip-rose {
+    background-color: #FCF2F1;
+    color: #9A524C;
+    border: none;
+  }
+
+  .wk-chip-neutral {
+    background-color: #F4F5F7;
+    color: #555555;
+    border: none;
+  }
+}

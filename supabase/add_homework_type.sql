@@ -1,0 +1,2 @@
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS type TEXT DEFAULT 'exam';
+UPDATE exams SET type = 'exam' WHERE type IS NULL;

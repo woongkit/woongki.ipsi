@@ -1,0 +1,124 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
+function adminClient() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
+}
+
+function isAdmin(req: NextRequest) {
+  return (
+    req.cookies.get("admin_auth")?.value === "1" ||
+    req.cookies.get("student_id")?.value === "__admin__"
+  );
+}
+
+// GET /api/admin/daily-records
+export async function GET(req: NextRequest) {
+  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const db = adminClient();
+  const { data, error } = await db
+    .from("daily_records")
+    .select("*")
+    .order("record_date", { ascending: false });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ records: data || [] });
+}
+
+// POST /api/admin/daily-records (upsert by student_id + record_date)
+export async function POST(req: NextRequest) {
+  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await req.json();
+  const {
+    student_id,
+    class_name,
+    record_date,
+    week_label,
+    attendance,
+    vocab_score,
+    homework_status,
+    clinic_grade,
+    retest_required,
+    retest_score,
+    retest_completed,
+    retest_reason,
+    weekend_summon,
+    weekend_completed,
+    memo,
+  } = body;
+
+  if (!student_id || !record_date || !week_label) {
+    return NextResponse.json({ error: "필수 항목(학생·날짜·주차)이 누락되었습니다." }, { status: 400 });
+  }
+
+  const db = adminClient();
+  const { data: existing } = await db
+    .from("daily_records")
+    .select("*")
+    .eq("student_id", student_id)
+    .eq("record_date", record_date)
+    .maybeSingle();
+
+  const finalAttendance = attendance ?? existing?.attendance ?? "present";
+  const finalVocab =
+    vocab_score !== undefined
+      ? Math.max(0, Math.min(100, Number(vocab_score)))
+      : existing?.vocab_score ?? 100;
+  const finalHw = homework_status ?? existing?.homework_status ?? "done";
+  const finalGrade = clinic_grade ?? existing?.clinic_grade ?? "A";
+  const finalRetestReq =
+    retest_required !== undefined
+      ? Boolean(retest_required)
+      : finalAttendance !== "absent" && finalVocab < 90;
+  const finalRetestScore =
+    retest_score !== undefined
+      ? retest_score === null || retest_score === ""
+        ? null
+        : Math.max(0, Math.min(100, Number(retest_score)))
+      : existing?.retest_score ?? null;
+  const finalRetestDone =
+    retest_completed !== undefined
+      ? Boolean(retest_completed)
+      : existing?.retest_completed ?? false;
+  const finalRetestReason =
+    retest_reason !== undefined ? String(retest_reason).trim() : existing?.retest_reason ?? "";
+  const autoSummon =
+    finalAttendance === "absent" ||
+    finalHw !== "done" ||
+    finalGrade === "C" ||
+    (finalRetestReq && !finalRetestDone);
+
+  const payload = {
+    student_id,
+    class_name: class_name || existing?.class_name || "심학1",
+    record_date,
+    week_label,
+    attendance: finalAttendance,
+    vocab_score: finalVocab,
+    homework_status: finalHw,
+    clinic_grade: finalGrade,
+    retest_required: finalRetestReq,
+    retest_score: finalRetestScore,
+    retest_completed: finalRetestDone,
+    retest_reason: finalRetestReason,
+    weekend_summon: weekend_summon !== undefined ? Boolean(weekend_summon) : autoSummon,
+    weekend_completed:
+      weekend_completed !== undefined
+        ? Boolean(weekend_completed)
+        : existing?.weekend_completed ?? false,
+    memo: memo !== undefined ? String(memo).trim() : existing?.memo ?? "",
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await db
+    .from("daily_records")
+    .upsert(payload, { onConflict: "student_id,record_date" })
+    .select()
+    .single();
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ record: data });
+}

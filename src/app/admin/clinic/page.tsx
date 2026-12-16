@@ -1,0 +1,683 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import toast from "react-hot-toast";
+import { ArrowLeft, ClipboardCheck, Copy, RotateCcw, Sparkles } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { normalizeClassName, WK_CLASSES } from "@/lib/classes";
+import {
+  buildAutoWeeklyFeedback,
+  CLINIC_GRADE_META,
+  ClinicGrade,
+  DailyRecord,
+  HOMEWORK_META,
+  HomeworkStatus,
+  WkStudentRow,
+} from "@/lib/wk-ops";
+
+type SubTab = "clinic" | "retest" | "feedback";
+
+interface ClinicDraft {
+  vocab_score: number;
+  homework_status: HomeworkStatus;
+  clinic_grade: ClinicGrade;
+  weekend_summon: boolean;
+  weekend_completed: boolean;
+  memo: string;
+}
+
+interface RetestDraft {
+  retest_score: string;
+  retest_completed: boolean;
+  retest_reason: string;
+}
+
+const REASON_PRESETS = [
+  "오답 5번씩 정리 완료",
+  "구두 재시험 통과",
+  "예문·유의어 추가 암기 완료",
+  "금·토 보충에서 추가 재시험 예정",
+];
+
+export default function AdminClinicHubPage() {
+  const supabase = createClient();
+  const [tab, setTab] = useState<SubTab>("clinic");
+  const [students, setStudents] = useState<WkStudentRow[]>([]);
+  const [records, setRecords] = useState<DailyRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [selectedClass, setSelectedClass] = useState("all");
+  const [recordDate, setRecordDate] = useState(new Date().toISOString().slice(0, 10));
+  const [weekLabel, setWeekLabel] = useState("12월 3주차");
+
+  const [clinicDrafts, setClinicDrafts] = useState<Record<string, ClinicDraft>>({});
+  const [retestDrafts, setRetestDrafts] = useState<Record<string, RetestDraft>>({});
+  const [retestOnlyPending, setRetestOnlyPending] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function load() {
+      const [{ data: stuData }, recRes] = await Promise.all([
+        supabase.from("students").select("*").order("class_name", { ascending: true }),
+        fetch("/api/admin/daily-records"),
+      ]);
+      setStudents((stuData as WkStudentRow[]) || []);
+      if (recRes.ok) {
+        const j = await recRes.json();
+        setRecords(j.records || []);
+      }
+      setLoading(false);
+    }
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const filteredStudents = useMemo(
+    () =>
+      students.filter((s) =>
+        selectedClass === "all" ? true : normalizeClassName(s.class_name) === selectedClass
+      ),
+    [students, selectedClass]
+  );
+
+  function getRecord(studentId: string): DailyRecord | undefined {
+    return (
+      records.find((r) => r.student_id === studentId && r.record_date === recordDate) ||
+      records
+        .filter((r) => r.student_id === studentId && r.week_label === weekLabel)
+        .sort((a, b) => b.record_date.localeCompare(a.record_date))[0]
+    );
+  }
+
+  function getClinicDraft(studentId: string): ClinicDraft {
+    if (clinicDrafts[studentId]) return clinicDrafts[studentId];
+    const rec = getRecord(studentId);
+    if (rec) {
+      return {
+        vocab_score: rec.vocab_score,
+        homework_status: rec.homework_status,
+        clinic_grade: rec.clinic_grade,
+        weekend_summon: rec.weekend_summon,
+        weekend_completed: rec.weekend_completed,
+        memo: rec.memo || "",
+      };
+    }
+    return {
+      vocab_score: 95,
+      homework_status: "done",
+      clinic_grade: "A",
+      weekend_summon: false,
+      weekend_completed: false,
+      memo: "",
+    };
+  }
+
+  function patchClinic(studentId: string, patch: Partial<ClinicDraft>) {
+    const prev = getClinicDraft(studentId);
+    const next = { ...prev, ...patch };
+    if (
+      patch.weekend_summon === undefined &&
+      (patch.vocab_score !== undefined ||
+        patch.homework_status !== undefined ||
+        patch.clinic_grade !== undefined)
+    ) {
+      next.weekend_summon =
+        next.vocab_score < 90 || next.homework_status !== "done" || next.clinic_grade === "C";
+    }
+    setClinicDrafts((d) => ({ ...d, [studentId]: next }));
+  }
+
+  async function saveClinic(stu: WkStudentRow) {
+    const d = getClinicDraft(stu.id);
+    const existing = getRecord(stu.id);
+    const score = Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
+    setSavingId(stu.id);
+    try {
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_id: stu.id,
+          class_name: normalizeClassName(stu.class_name),
+          record_date: existing?.record_date || recordDate,
+          week_label: weekLabel,
+          vocab_score: score,
+          homework_status: d.homework_status,
+          clinic_grade: d.clinic_grade,
+          retest_required: score < 90,
+          weekend_summon: d.weekend_summon,
+          weekend_completed: d.weekend_completed,
+          memo: d.memo,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "저장 실패");
+        return;
+      }
+      setRecords((prev) => {
+        const idx = prev.findIndex((r) => r.id === json.record.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = json.record;
+          return next;
+        }
+        return [json.record, ...prev];
+      });
+      setClinicDrafts((prev) => {
+        const c = { ...prev };
+        delete c[stu.id];
+        return c;
+      });
+      toast.success(
+        score < 90
+          ? `${stu.name} 저장 완료 · 90점 미만(단어 재시험 탭 자동 등록)`
+          : `${stu.name} 클리닉 저장 완료`
+      );
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  // Retest records (< 90 points)
+  const retestRecords = useMemo(() => {
+    return records
+      .filter((r) => r.retest_required || (r.attendance !== "absent" && r.vocab_score < 90))
+      .filter((r) =>
+        selectedClass === "all" ? true : normalizeClassName(r.class_name) === selectedClass
+      )
+      .filter((r) => (retestOnlyPending ? !r.retest_completed : true))
+      .sort((a, b) => Number(a.retest_completed) - Number(b.retest_completed) || b.record_date.localeCompare(a.record_date));
+  }, [records, selectedClass, retestOnlyPending]);
+
+  const pendingRetestCount = useMemo(
+    () =>
+      records.filter(
+        (r) =>
+          (r.retest_required || (r.attendance !== "absent" && r.vocab_score < 90)) &&
+          !r.retest_completed
+      ).length,
+    [records]
+  );
+
+  function getRetestDraft(rec: DailyRecord): RetestDraft {
+    if (retestDrafts[rec.id]) return retestDrafts[rec.id];
+    return {
+      retest_score: rec.retest_score !== null && rec.retest_score !== undefined ? String(rec.retest_score) : "",
+      retest_completed: Boolean(rec.retest_completed),
+      retest_reason: rec.retest_reason || "",
+    };
+  }
+
+  function patchRetest(rec: DailyRecord, patch: Partial<RetestDraft>) {
+    const prev = getRetestDraft(rec);
+    const next = { ...prev, ...patch };
+    if (patch.retest_score !== undefined && patch.retest_score !== "" && Number(patch.retest_score) >= 90) {
+      next.retest_completed = true;
+    }
+    setRetestDrafts((d) => ({ ...d, [rec.id]: next }));
+  }
+
+  async function saveRetest(rec: DailyRecord, studentName: string) {
+    const d = getRetestDraft(rec);
+    const parsedScore = d.retest_score.trim() === "" ? null : Math.max(0, Math.min(100, Number(d.retest_score)));
+    if (d.retest_completed && (parsedScore === null || parsedScore < 90) && !d.retest_reason.trim()) {
+      toast.error("90점 미만 완료 시 사유(예: 오답 5번씩 정리)를 입력해 주세요.");
+      return;
+    }
+    setSavingId(rec.id);
+    try {
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_id: rec.student_id,
+          class_name: rec.class_name,
+          record_date: rec.record_date,
+          week_label: rec.week_label,
+          retest_required: true,
+          retest_score: parsedScore,
+          retest_completed: d.retest_completed,
+          retest_reason: d.retest_reason,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "저장 실패");
+        return;
+      }
+      setRecords((prev) => prev.map((r) => (r.id === json.record.id ? json.record : r)));
+      setRetestDrafts((prev) => {
+        const c = { ...prev };
+        delete c[rec.id];
+        return c;
+      });
+      toast.success(`${studentName} 단어 재시험 저장 완료`);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
+        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <ClipboardCheck className="w-5 h-5 text-emerald-600" />
+            <div>
+              <h1 className="text-lg font-black text-slate-900">단어 · 과제 · 클리닉 &amp; 재시험</h1>
+              <p className="text-xs text-slate-500">
+                단어 100점(90점 미만 자동 재시) · 클리닉 A/B/C · 학부모 피드백 자동 동기화
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link href="/admin/attendance">
+              <Button variant="outline" size="sm" className="text-xs">
+                ← 출결
+              </Button>
+            </Link>
+            <Link href="/admin">
+              <Button variant="outline" size="sm" className="gap-1">
+                <ArrowLeft className="w-3.5 h-3.5" /> 홈
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 py-6 space-y-5">
+        {/* Sub-Tabs + Global Filter */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 gap-1">
+            {[
+              { id: "clinic", label: "단어 · 과제 · 클리닉" },
+              {
+                id: "retest",
+                label: `단어 재시험${pendingRetestCount > 0 ? ` (${pendingRetestCount})` : ""}`,
+              },
+              { id: "feedback", label: "학부모 피드백 (자동 동기화)" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id as SubTab)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  tab === item.id
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedClass}
+              onChange={(e) => setSelectedClass(e.target.value)}
+              className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white"
+            >
+              <option value="all">전체 반</option>
+              {WK_CLASSES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.id}
+                </option>
+              ))}
+            </select>
+            <select
+              value={weekLabel}
+              onChange={(e) => setWeekLabel(e.target.value)}
+              className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs bg-white"
+            >
+              <option value="12월 3주차">12월 3주차</option>
+              <option value="12월 4주차">12월 4주차</option>
+              <option value="1월 1주차">1월 1주차</option>
+              <option value="1월 2주차">1월 2주차</option>
+              <option value="1월 3주차">1월 3주차</option>
+              <option value="1월 4주차">1월 4주차</option>
+            </select>
+            {tab === "clinic" && (
+              <input
+                type="date"
+                value={recordDate}
+                onChange={(e) => setRecordDate(e.target.value)}
+                className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono bg-white"
+              />
+            )}
+          </div>
+        </div>
+
+        {loading ? (
+          <Card className="bg-white rounded-2xl">
+            <CardContent className="py-12 text-center text-xs text-slate-400">불러오는 중...</CardContent>
+          </Card>
+        ) : tab === "clinic" ? (
+          /* ===== TAB 1: VOCAB (100pt) + HOMEWORK + CLINIC A/B/C ===== */
+          <Card className="bg-white border-slate-200 rounded-2xl overflow-hidden">
+            <CardContent className="p-0 divide-y divide-slate-100">
+              {filteredStudents.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">학생이 없습니다.</div>
+              ) : (
+                filteredStudents.map((stu) => {
+                  const d = getClinicDraft(stu.id);
+                  const cls = normalizeClassName(stu.class_name);
+                  const pass = d.vocab_score >= 90;
+                  const dirty = Boolean(clinicDrafts[stu.id]);
+
+                  return (
+                    <div key={stu.id} className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-bold">
+                            {cls}
+                          </span>
+                          <span className="text-sm font-bold text-slate-900">{stu.name}</span>
+                          {!pass && (
+                            <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 text-[10px] font-bold">
+                              재시 자동 대상
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <div
+                            className={`flex items-center gap-1.5 border rounded-lg px-2.5 py-1 tabular-nums ${
+                              pass ? "border-slate-200 bg-white" : "border-orange-400 bg-orange-50"
+                            }`}
+                          >
+                            <span className="text-[11px] text-slate-500 font-semibold">단어</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={d.vocab_score}
+                              onChange={(e) =>
+                                patchClinic(stu.id, { vocab_score: Number(e.target.value) })
+                              }
+                              className={`w-11 text-center font-black bg-transparent focus:outline-none ${
+                                pass ? "text-slate-900" : "text-orange-600"
+                              }`}
+                            />
+                            <span className="text-[11px] text-slate-400">/ 100</span>
+                          </div>
+
+                          <select
+                            value={d.homework_status}
+                            onChange={(e) =>
+                              patchClinic(stu.id, {
+                                homework_status: e.target.value as HomeworkStatus,
+                              })
+                            }
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${HOMEWORK_META[d.homework_status].badgeCls}`}
+                          >
+                            {(["done", "partial", "missing"] as HomeworkStatus[]).map((hw) => (
+                              <option key={hw} value={hw}>
+                                과제 · {HOMEWORK_META[hw].label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            value={d.clinic_grade}
+                            onChange={(e) =>
+                              patchClinic(stu.id, {
+                                clinic_grade: e.target.value as ClinicGrade,
+                              })
+                            }
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold ${CLINIC_GRADE_META[d.clinic_grade].badgeCls}`}
+                          >
+                            {(["A", "B", "C"] as ClinicGrade[]).map((g) => (
+                              <option key={g} value={g}>
+                                클리닉 {g} ({CLINIC_GRADE_META[g].desc})
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => patchClinic(stu.id, { weekend_summon: !d.weekend_summon })}
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                              d.weekend_summon
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-white text-slate-400 border-slate-200"
+                            }`}
+                          >
+                            {d.weekend_summon ? "금·토 보충" : "보충 없음"}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={savingId === stu.id}
+                            onClick={() => saveClinic(stu)}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                              dirty
+                                ? "bg-indigo-600 text-white hover:bg-indigo-700"
+                                : "bg-slate-100 text-slate-700 hover:bg-slate-900 hover:text-white"
+                            }`}
+                          >
+                            {savingId === stu.id ? "..." : "저장"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={d.memo}
+                        onChange={(e) => patchClinic(stu.id, { memo: e.target.value })}
+                        placeholder="현장 클리닉 메모 (학부모 피드백에 자동 동기화됨)"
+                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-indigo-400 focus:outline-none"
+                      />
+                    </div>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
+        ) : tab === "retest" ? (
+          /* ===== TAB 2: VOCAB RETEST (< 90pt auto queue + reason on <90 complete) ===== */
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-slate-500">
+                1차 단어 <strong>90점 미만</strong> 회차 자동 표시 · 90점 미만으로 완료 시 사유 입력 필수
+              </p>
+              <button
+                type="button"
+                onClick={() => setRetestOnlyPending((v) => !v)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                  retestOnlyPending
+                    ? "bg-orange-600 text-white border-orange-600"
+                    : "bg-white text-orange-600 border-orange-200"
+                }`}
+              >
+                <RotateCcw className="w-3 h-3 inline mr-1" />
+                미완료만 보기 ({pendingRetestCount})
+              </button>
+            </div>
+
+            <Card className="bg-white border-slate-200 rounded-2xl overflow-hidden">
+              <CardContent className="p-0 divide-y divide-slate-100">
+                {retestRecords.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    현재 단어 재시험 대상이 없습니다.
+                  </div>
+                ) : (
+                  retestRecords.map((rec) => {
+                    const stu = students.find((s) => s.id === rec.student_id);
+                    if (!stu) return null;
+                    const d = getRetestDraft(rec);
+                    const scoreNum = d.retest_score.trim() === "" ? null : Number(d.retest_score);
+                    const needsReason = d.retest_completed && (scoreNum === null || scoreNum < 90);
+                    return (
+                      <div key={rec.id} className="p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-bold">
+                              {normalizeClassName(rec.class_name)}
+                            </span>
+                            <span className="text-sm font-bold text-slate-900">{stu.name}</span>
+                            <span className="text-xs text-slate-500">
+                              {rec.week_label} ({rec.record_date})
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 text-[11px] font-bold">
+                              1차 {rec.vocab_score}점
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1 bg-white">
+                              <span className="text-[11px] text-slate-500">재시</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={d.retest_score}
+                                onChange={(e) => patchRetest(rec, { retest_score: e.target.value })}
+                                placeholder="-"
+                                className="w-11 text-center font-bold focus:outline-none"
+                              />
+                              <span className="text-[11px] text-slate-400">/ 100</span>
+                            </div>
+
+                            <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => patchRetest(rec, { retest_completed: true })}
+                                className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                                  d.retest_completed ? "bg-slate-900 text-white" : "bg-white text-slate-500"
+                                }`}
+                              >
+                                완료
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => patchRetest(rec, { retest_completed: false })}
+                                className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                                  !d.retest_completed ? "bg-orange-600 text-white" : "bg-white text-slate-500"
+                                }`}
+                              >
+                                미완료
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={savingId === rec.id}
+                              onClick={() => saveRetest(rec, stu.name)}
+                              className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                              {savingId === rec.id ? "..." : "저장"}
+                            </button>
+                          </div>
+                        </div>
+
+                        {(needsReason || d.retest_reason) && (
+                          <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-orange-800">
+                                90점 미만 완료 사유 (학부모 피드백에 자동 반영)
+                              </span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {REASON_PRESETS.map((p) => (
+                                  <button
+                                    key={p}
+                                    type="button"
+                                    onClick={() => patchRetest(rec, { retest_reason: p })}
+                                    className="px-2 py-0.5 rounded bg-white border border-orange-200 text-[10px] font-semibold text-orange-700 hover:bg-orange-100 cursor-pointer"
+                                  >
+                                    + {p}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <input
+                              type="text"
+                              value={d.retest_reason}
+                              onChange={(e) => patchRetest(rec, { retest_reason: e.target.value })}
+                              placeholder="예: 오답 5번씩 정리 완료 후 구두 점검 통과"
+                              className="w-full px-3 py-1.5 text-xs bg-white border border-orange-200 rounded-lg focus:outline-none"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        ) : (
+          /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (ZERO MANUAL WRITING!) ===== */
+          <div className="space-y-4">
+            <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex items-center gap-2.5 text-xs text-indigo-800 font-medium">
+              <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>
+                수기 작성 없이 <strong>출결 · 단어(100점) · 과제 · 클리닉(A/B/C) · 재시험 사유</strong>가 실시간으로 자동 조합됩니다. 버튼 1번으로 카톡 발송 문구를 복사하세요!
+              </span>
+            </div>
+
+            <div className="grid gap-4">
+              {filteredStudents.map((stu) => {
+                const cls = normalizeClassName(stu.class_name);
+                const stuRecs = records.filter((r) => r.student_id === stu.id);
+                const fb = buildAutoWeeklyFeedback({
+                  studentName: stu.name,
+                  className: cls,
+                  weekLabel,
+                  records: stuRecs,
+                });
+
+                return (
+                  <Card key={stu.id} className="bg-white border-slate-200 rounded-2xl">
+                    <CardContent className="p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-bold">
+                            {cls}
+                          </span>
+                          <span className="text-sm font-black text-slate-900">
+                            {stu.name} · {weekLabel} 클리닉 피드백
+                          </span>
+                        </div>
+                        <Button
+                          size="sm"
+                          disabled={!fb.fullKakaoText}
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(fb.fullKakaoText);
+                            toast.success(`${stu.name} 카톡 클리닉 피드백 복사 완료!`);
+                          }}
+                          className="bg-slate-900 hover:bg-slate-800 text-white text-xs gap-1.5 rounded-lg"
+                        >
+                          <Copy className="w-3.5 h-3.5" /> 카톡 피드백 복사
+                        </Button>
+                      </div>
+
+                      <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                        <div className="bg-slate-50 rounded-xl p-3 space-y-1">
+                          <div className="font-bold text-slate-900">1. 출결 &amp; 학습 태도</div>
+                          <p className="text-slate-600 leading-relaxed">{fb.attitude}</p>
+                        </div>
+                        <div className="bg-slate-50 rounded-xl p-3 space-y-1">
+                          <div className="font-bold text-slate-900">2. 단어 · 클리닉 진단</div>
+                          <p className="text-slate-600 leading-relaxed">{fb.diagnosis}</p>
+                        </div>
+                        <div className="bg-slate-50 rounded-xl p-3 space-y-1">
+                          <div className="font-bold text-slate-900">3. 다음 주 처방</div>
+                          <p className="text-slate-600 leading-relaxed">{fb.prescription}</p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
