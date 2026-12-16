@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { AdminShell } from "./AdminShell";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "선생님 관리 페이지 | WK ENGLISH",
 };
