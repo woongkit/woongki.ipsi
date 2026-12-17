@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { ArrowLeft, ClipboardCheck, Copy, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, Copy, Plus, RotateCcw, Sparkles, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -42,6 +42,28 @@ const REASON_PRESETS = [
   "금·토 보충에서 추가 재시험 예정",
 ];
 
+type PresetCategory = "homework" | "clinic";
+
+const DEFAULT_HOMEWORK_PRESETS = [
+  "전 문항 성실히 풀이 및 오답 근거 정리까지 완벽 수행",
+  "지문 구문 표시와 모르는 어휘 정리가 매우 꼼꼼함",
+  "일부 문항 미풀이·채점 누락 — 현장에서 즉시 보완 점검 완료",
+  "풀이 완료했으나 오답 근거 파악이 약해 재점검 지도",
+  "과제 미지참/미완료 — 금·토 의무 클리닉에서 마무리 후 귀가 예정",
+];
+
+const DEFAULT_CLINIC_PRESETS = [
+  "핵심 어법(동사·준동사·관계사) 적용 정확도 우수",
+  "문장 구조 분석(직독직해) 속도와 정확도가 눈에 띄게 향상됨",
+  "주제문·선지 소거 근거 파악이 매우 안정적임",
+  "빈칸·순서 등 고난도 유형 근거 찾기 추가 훈련 진행",
+  "어법 개념 흔들림 있어 유사 변형 문항 1:1 재점검 완료",
+  "수업 집중도와 필기 태도 우수, 질문 참여도 매우 좋음",
+  "결석·조퇴분 복습 영상 시청 및 필기 보완 확인 완료",
+];
+
+const CUSTOM_PRESETS_STORAGE_KEY = "wk_clinic_custom_presets_v1";
+
 export default function AdminClinicHubPage() {
   const supabase = createClient();
   const [tab, setTab] = useState<SubTab>("clinic");
@@ -57,6 +79,74 @@ export default function AdminClinicHubPage() {
   const [retestDrafts, setRetestDrafts] = useState<Record<string, RetestDraft>>({});
   const [retestOnlyPending, setRetestOnlyPending] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [openPreset, setOpenPreset] = useState<{ studentId: string; category: PresetCategory } | null>(null);
+  const [customPresets, setCustomPresets] = useState<{ homework: string[]; clinic: string[] }>({
+    homework: [],
+    clinic: [],
+  });
+  const [newPresetText, setNewPresetText] = useState("");
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setCustomPresets({
+          homework: Array.isArray(parsed?.homework) ? parsed.homework : [],
+          clinic: Array.isArray(parsed?.clinic) ? parsed.clinic : [],
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  function saveCustomPresets(next: { homework: string[]; clinic: string[] }) {
+    setCustomPresets(next);
+    try {
+      window.localStorage.setItem(CUSTOM_PRESETS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function addCustomPreset(category: PresetCategory) {
+    const text = newPresetText.trim();
+    if (!text) return;
+    const baseList = category === "homework" ? DEFAULT_HOMEWORK_PRESETS : DEFAULT_CLINIC_PRESETS;
+    if (baseList.includes(text) || customPresets[category].includes(text)) {
+      toast("이미 등록된 문구입니다.");
+      return;
+    }
+    const next = {
+      ...customPresets,
+      [category]: [...customPresets[category], text],
+    };
+    saveCustomPresets(next);
+    setNewPresetText("");
+    toast.success("자주 쓰는 문구에 추가했습니다.");
+  }
+
+  function removeCustomPreset(category: PresetCategory, phrase: string) {
+    const next = {
+      ...customPresets,
+      [category]: customPresets[category].filter((p) => p !== phrase),
+    };
+    saveCustomPresets(next);
+  }
+
+  function toggleMemoPhrase(studentId: string, phrase: string) {
+    const prev = getClinicDraft(studentId).memo.trim();
+    const parts = prev
+      ? prev
+          .split(" / ")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    const exists = parts.includes(phrase);
+    const nextParts = exists ? parts.filter((p) => p !== phrase) : [...parts, phrase];
+    patchClinic(studentId, { memo: nextParts.join(" / ") });
+  }
 
   useEffect(() => {
     async function load() {
@@ -454,10 +544,10 @@ export default function AdminClinicHubPage() {
                             type="button"
                             disabled={savingId === stu.id}
                             onClick={() => saveClinic(stu)}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                            className={`px-3.5 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
                               dirty
-                                ? "bg-indigo-600 text-white hover:bg-indigo-700"
-                                : "bg-slate-100 text-slate-700 hover:bg-slate-900 hover:text-white"
+                                ? "bg-[#111113] text-white hover:bg-[#333333]"
+                                : "bg-slate-100 text-slate-700 hover:bg-[#111113] hover:text-white"
                             }`}
                           >
                             {savingId === stu.id ? "..." : "저장"}
@@ -465,13 +555,172 @@ export default function AdminClinicHubPage() {
                         </div>
                       </div>
 
-                      <input
-                        type="text"
-                        value={d.memo}
-                        onChange={(e) => patchClinic(stu.id, { memo: e.target.value })}
-                        placeholder="현장 클리닉 메모 (학부모 피드백에 자동 동기화됨)"
-                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-indigo-400 focus:outline-none"
-                      />
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={d.memo}
+                            onChange={(e) => patchClinic(stu.id, { memo: e.target.value })}
+                            placeholder="현장 과제·클리닉 메모 (아래 문구 클릭으로 자동 입력 · 학부모 피드백 동기화)"
+                            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#111113] focus:outline-none"
+                          />
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenPreset((curr) =>
+                                  curr?.studentId === stu.id && curr.category === "homework"
+                                    ? null
+                                    : { studentId: stu.id, category: "homework" }
+                                )
+                              }
+                              className={`px-2.5 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer ${
+                                openPreset?.studentId === stu.id && openPreset.category === "homework"
+                                  ? "bg-[#111113] text-white border-[#111113]"
+                                  : "bg-white text-slate-700 border-slate-200 hover:border-[#111113]"
+                              }`}
+                            >
+                              + 과제 문구
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenPreset((curr) =>
+                                  curr?.studentId === stu.id && curr.category === "clinic"
+                                    ? null
+                                    : { studentId: stu.id, category: "clinic" }
+                                )
+                              }
+                              className={`px-2.5 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer ${
+                                openPreset?.studentId === stu.id && openPreset.category === "clinic"
+                                  ? "bg-[#111113] text-white border-[#111113]"
+                                  : "bg-white text-slate-700 border-slate-200 hover:border-[#111113]"
+                              }`}
+                            >
+                              + 클리닉 문구
+                            </button>
+                            {d.memo.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => patchClinic(stu.id, { memo: "" })}
+                                title="메모 비우기"
+                                className="px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-slate-900 border border-slate-200 bg-white cursor-pointer"
+                              >
+                                비우기
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {openPreset?.studentId === stu.id && (() => {
+                          const cat = openPreset.category;
+                          const defaults = cat === "homework" ? DEFAULT_HOMEWORK_PRESETS : DEFAULT_CLINIC_PRESETS;
+                          const customs = customPresets[cat];
+                          const activeParts = d.memo
+                            .split(" / ")
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+
+                          return (
+                            <div className="p-3 bg-[#F7F7F8] border border-[#E5E7EB] space-y-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold text-[#111113]">
+                                  {cat === "homework" ? "과제 자주 쓰는 문구" : "클리닉 자주 쓰는 문구"}{" "}
+                                  <span className="font-normal text-[#777777]">
+                                    (클릭하면 자동 추가 · 다시 클릭하면 해제)
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenPreset(null)}
+                                  className="text-[11px] text-[#777777] hover:text-[#111113] cursor-pointer"
+                                >
+                                  닫기
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {defaults.map((phrase) => {
+                                  const selected = activeParts.includes(phrase);
+                                  return (
+                                    <button
+                                      key={phrase}
+                                      type="button"
+                                      onClick={() => toggleMemoPhrase(stu.id, phrase)}
+                                      className={`px-2.5 py-1 text-[11.5px] font-medium border text-left transition-colors cursor-pointer ${
+                                        selected
+                                          ? "bg-[#111113] text-white border-[#111113]"
+                                          : "bg-white text-[#222222] border-[#DDDDDD] hover:border-[#111113]"
+                                      }`}
+                                    >
+                                      {selected ? "✓ " : "+ "}
+                                      {phrase}
+                                    </button>
+                                  );
+                                })}
+
+                                {customs.map((phrase) => {
+                                  const selected = activeParts.includes(phrase);
+                                  return (
+                                    <span
+                                      key={phrase}
+                                      className={`inline-flex items-center border text-[11.5px] font-medium transition-colors ${
+                                        selected
+                                          ? "bg-[#111113] text-white border-[#111113]"
+                                          : "bg-white text-[#222222] border-[#111113]/40"
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleMemoPhrase(stu.id, phrase)}
+                                        className="px-2.5 py-1 text-left cursor-pointer"
+                                      >
+                                        {selected ? "✓ " : "+ "}
+                                        {phrase}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => removeCustomPreset(cat, phrase)}
+                                        title="사용자 문구 삭제"
+                                        className={`pr-2 pl-0.5 py-1 cursor-pointer ${
+                                          selected ? "text-white/70 hover:text-white" : "text-[#888888] hover:text-[#111113]"
+                                        }`}
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Custom phrase quick-add */}
+                              <div className="flex items-center gap-1.5 pt-1 border-t border-[#E5E7EB]">
+                                <input
+                                  type="text"
+                                  value={newPresetText}
+                                  onChange={(e) => setNewPresetText(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      addCustomPreset(cat);
+                                    }
+                                  }}
+                                  placeholder={`새 ${cat === "homework" ? "과제" : "클리닉"} 문구 직접 저장...`}
+                                  className="flex-1 px-2.5 py-1 text-[11.5px] bg-white border border-[#DDDDDD] focus:border-[#111113] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => addCustomPreset(cat)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#111113] text-white text-[11px] font-bold hover:bg-[#333333] cursor-pointer shrink-0"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  문구 추가
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
                     </div>
                   );
                 })
