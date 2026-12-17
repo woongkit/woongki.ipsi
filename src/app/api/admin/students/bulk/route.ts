@@ -72,9 +72,9 @@ export async function POST(req: NextRequest) {
         (sPhone || "").replace(/\D/g, "").slice(-4) ||
         (pPhone || "").replace(/\D/g, "").slice(-4) ||
         String(Math.floor(1000 + Math.random() * 9000));
-      let code = String(row.student_code || "").trim() || `${cls}_${name}_${last4}`;
+      let code = String(row.student_code || "").trim() || last4;
       if (current.some((s: any) => s.student_code === code)) {
-        code = `${code}_${Math.floor(10 + Math.random() * 89)}`;
+        code = `${name}${last4}`;
       }
       const { data: inserted } = await db
         .from("students")

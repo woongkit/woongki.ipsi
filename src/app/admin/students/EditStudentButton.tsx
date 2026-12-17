@@ -11,7 +11,7 @@ export function EditStudentButton({
   className,
   studentPhone = "",
   parentPhone = "",
-  tuition = 360000,
+  tuition = 320000,
 }: {
   id: string;
   name: string;
@@ -26,7 +26,7 @@ export function EditStudentButton({
   const [cls, setCls] = useState(className || "심학1");
   const [sPhone, setSPhone] = useState(studentPhone || "");
   const [pPhone, setPPhone] = useState(parentPhone || "");
-  const [fee, setFee] = useState(String(tuition || 360000));
+  const [fee, setFee] = useState(String(tuition || 320000));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -42,7 +42,7 @@ export function EditStudentButton({
         class_name: cls.trim(),
         student_phone: sPhone.trim(),
         parent_phone: pPhone.trim(),
-        tuition: Number(fee) || 360000,
+        tuition: Number(fee) || 320000,
       }),
     });
     const data = await res.json();

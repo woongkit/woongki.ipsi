@@ -116,7 +116,7 @@ export default async function StudentsPage() {
                                   className={student.class_name || ""}
                                   studentPhone={student.student_phone || ""}
                                   parentPhone={student.parent_phone || ""}
-                                  tuition={student.tuition || 360000}
+                                  tuition={student.tuition || 320000}
                                 />
                                 <DeleteStudentButton id={student.id} name={student.name} />
                               </div>

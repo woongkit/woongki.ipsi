@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS public.students (
   student_phone TEXT,
   parent_phone TEXT,
   parent_email TEXT,
-  tuition INTEGER DEFAULT 360000,
+  tuition INTEGER DEFAULT 320000,
   memo TEXT,
   onboarding JSONB DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ DEFAULT now()

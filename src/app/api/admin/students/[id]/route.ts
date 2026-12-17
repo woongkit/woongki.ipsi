@@ -27,7 +27,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.class_name !== undefined) updates.class_name = String(body.class_name).trim();
   if (body.student_phone !== undefined) updates.student_phone = String(body.student_phone).trim() || null;
   if (body.parent_phone !== undefined) updates.parent_phone = String(body.parent_phone).trim() || null;
-  if (body.tuition !== undefined) updates.tuition = Number(body.tuition) || 360000;
+  if (body.tuition !== undefined) updates.tuition = Number(body.tuition) || 320000;
   if (body.memo !== undefined) updates.memo = String(body.memo).trim() || null;
   if (body.onboarding !== undefined) updates.onboarding = body.onboarding;
 

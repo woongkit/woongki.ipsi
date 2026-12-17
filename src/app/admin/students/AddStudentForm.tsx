@@ -17,7 +17,7 @@ const defaultForm = {
   class_name: "심학1",
   student_phone: "",
   parent_phone: "",
-  tuition: "360000",
+  tuition: "320000",
   memo: "",
 };
 

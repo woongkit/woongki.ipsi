@@ -44,15 +44,16 @@ function LoginForm() {
     <form onSubmit={handleSubmit} className="space-y-6">
       <div>
         <label className="block text-[11px] font-semibold text-[#666666] mb-2 uppercase tracking-[0.08em]">
-          STUDENT CODE
+          PHONE LAST 4 DIGITS · 학생 전화번호 뒷 4자리
         </label>
         <input
           type="text"
-          placeholder="부여받은 학생 코드를 입력하세요"
+          inputMode="numeric"
+          placeholder="학생 전화번호 뒷 4자리를 입력하세요"
           value={code}
           onChange={(e) => setCode(e.target.value)}
           autoFocus
-          className="w-full bg-white border-b border-[#D4D6DC] focus:border-[#111113] py-3 text-[15px] font-medium text-[#08090A] placeholder:text-[#888888] focus:outline-none transition-colors"
+          className="w-full bg-white border-b border-[#D4D6DC] focus:border-[#111113] py-3 text-[15px] font-medium text-[#08090A] placeholder:text-[#888888] focus:outline-none transition-colors wk-nums"
         />
       </div>
 

@@ -19,7 +19,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     schedule: '화 · 목 18:00 ~ 20:00',
     clinic: '화 · 목 정규 클리닉 + 미흡자 금·토 오전 보충',
     otYoutubeUrl: 'https://youtu.be/baQTOgQ3rO4',
-    defaultTuition: 360000,
+    defaultTuition: 320000,
     badgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   },
   {
@@ -30,7 +30,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     schedule: '수 20:00 ~ 22:00 / 토 13:00 ~ 15:00',
     clinic: '수 · 토 정규 클리닉 + 미흡자 금·토 오전 보충',
     otYoutubeUrl: 'https://youtu.be/baQTOgQ3rO4',
-    defaultTuition: 360000,
+    defaultTuition: 320000,
     badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   {
@@ -41,7 +41,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     schedule: '월 · 수 18:00 ~ 20:00',
     clinic: '월 · 수 20:00 ~ 22:00 (수업 후) + 미흡자 금·토 보충',
     otYoutubeUrl: 'https://youtu.be/_DtFEqaexFE',
-    defaultTuition: 380000,
+    defaultTuition: 320000,
     badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   {
@@ -52,7 +52,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     schedule: '화 20:00 ~ 22:00 / 토 15:00 ~ 17:00',
     clinic: '화 18:00~20:00 · 토 13:00~15:00 (수업 전) + 미흡자 금·토 보충',
     otYoutubeUrl: 'https://youtu.be/TBWq9KuwNQk',
-    defaultTuition: 400000,
+    defaultTuition: 320000,
     badgeColor: 'bg-rose-50 text-rose-700 border-rose-200',
   },
 ];
