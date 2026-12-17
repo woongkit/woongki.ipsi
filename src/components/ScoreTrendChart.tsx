@@ -197,7 +197,7 @@ export function ScoreTrendChart({
                     fontSize="9.5"
                     fill="#B45309"
                     fontWeight="800"
-                    fontFamily="monospace"
+                    fontFamily="'Pretendard', sans-serif"
                   >
                     {d.rank}위
                   </text>
@@ -209,7 +209,7 @@ export function ScoreTrendChart({
                   fontSize="10.5"
                   fill="#111113"
                   fontWeight="800"
-                  fontFamily="monospace"
+                  fontFamily="'Pretendard', sans-serif"
                 >
                   {d.displayValue ?? `${d.percentage}%`}
                 </text>
@@ -222,7 +222,7 @@ export function ScoreTrendChart({
                     textAnchor="end"
                     fontSize="9"
                     fill="#71717A"
-                    fontFamily="monospace"
+                    fontFamily="'Pretendard', sans-serif"
                     transform={`rotate(-40, ${x}, ${SVG_H - BOT + 10})`}
                   >
                     {d.label.length > 12 ? d.label.slice(0, 12) + "…" : d.label}
@@ -234,7 +234,7 @@ export function ScoreTrendChart({
                     textAnchor="middle"
                     fontSize="10"
                     fill="#71717A"
-                    fontFamily="monospace"
+                    fontFamily="'Pretendard', sans-serif"
                   >
                     {d.label}
                   </text>
@@ -247,7 +247,7 @@ export function ScoreTrendChart({
                     fontSize="9"
                     fill="#111113"
                     fontWeight="700"
-                    fontFamily="monospace"
+                    fontFamily="'Pretendard', sans-serif"
                   >
                     {d.subLabel}
                   </text>
