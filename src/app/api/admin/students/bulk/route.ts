@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
     const sPhone = String(row.student_phone || "").trim() || null;
     const pPhone = String(row.parent_phone || "").trim() || null;
     const memo = String(row.memo || "").trim() || null;
+    const firstDay = String(row.first_day || "").trim();
     const isNew = Boolean(row.isNewStudent);
     const contactExported = Boolean(row.contactExported);
 
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
           onboarding: {
             ...prevOb,
             isNewStudent: prevOb.isNewStudent ?? isNew,
+            firstDay: firstDay || prevOb.firstDay || "",
             contactExported: contactExported || prevOb.contactExported || false,
           },
         })
@@ -89,6 +91,9 @@ export async function POST(req: NextRequest) {
           onboarding: {
             isNewStudent: isNew,
             noticeSent: false,
+            parentNoticeSent: false,
+            studentNoticeSent: false,
+            firstDay,
             initialConsultDate: "",
             initialConsultDone: false,
             initialConsultMemo: "",
@@ -108,7 +113,7 @@ export async function POST(req: NextRequest) {
   const { data: allStudents } = await db
     .from("students")
     .select("*")
-    .order("class_name", { ascending: true });
+    .order("created_at", { ascending: false });
 
   return NextResponse.json({
     addedCount,

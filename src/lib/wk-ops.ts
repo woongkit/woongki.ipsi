@@ -28,6 +28,9 @@ export interface DailyRecord {
 export interface OnboardingState {
   isNewStudent?: boolean;
   noticeSent?: boolean;
+  parentNoticeSent?: boolean;
+  studentNoticeSent?: boolean;
+  firstDay?: string;
   initialConsultDate?: string;
   initialConsultDone?: boolean;
   initialConsultMemo?: string;
@@ -56,6 +59,7 @@ export interface ParsedCandidate {
   student_phone: string;
   parent_phone: string;
   student_code: string;
+  first_day?: string;
   memo: string;
 }
 
@@ -117,25 +121,53 @@ export function extractPhones(text: string): string[] {
 }
 
 const SKIP_WORDS = new Set([
-  "이름", "성명", "학생명", "원생명", "학생", "학부모", "어머님", "아버님", "보호자",
-  "심학고", "교하고", "예비고", "신규", "등록", "연락처", "휴대폰", "전화번호",
-  "상담", "안내", "공유", "비고", "메모", "재원", "수강", "영어", "학년",
+  "이름", "성명", "학생명", "원생명", "학생", "학부모", "학부모님", "어머님", "아버님", "보호자",
+  "심학고", "교하고", "예비고", "신규", "신규생", "재원생", "등록", "연락처", "휴대폰", "전화번호",
+  "상담", "안내", "공유", "비고", "메모", "재원", "수강", "영어", "학년", "오늘", "내일", "모레",
+  "오늘부터", "내일부터", "문자", "부탁", "선생님", "완료", "등원", "첫수업", "첫등원", "연락",
+  "전화", "수강생", "입학", "학원", "데스크", "매니저", "강사",
 ]);
 
 function isKoreanName(token: string): boolean {
   const t = token.replace(/[^가-힣]/g, "");
   if (t.length < 2 || t.length > 4) return false;
   if (SKIP_WORDS.has(t)) return false;
-  if (/^(심학|교하|예비|고등|중등|어머|아버|학부|학생|영어|수학)/.test(t)) return false;
+  if (/^(심학|교하|예비|고등|중등|어머|아버|학부|학생|영어|수학|신규|오늘|내일|수강|문자|부탁|공유)/.test(t)) {
+    return false;
+  }
   return true;
 }
 
-function makeCode(name: string, className: string, studentPhone: string, parentPhone: string): string {
-  const digits =
-    studentPhone.replace(/\D/g, "").slice(-4) ||
-    parentPhone.replace(/\D/g, "").slice(-4) ||
-    String(Math.floor(1000 + Math.random() * 9000));
-  return `${className.replace(/\s+/g, "")}_${name}_${digits}`.slice(0, 20);
+export function makeStudentCode(studentPhone: string, parentPhone: string): string {
+  const sDigits = (studentPhone || "").replace(/\D/g, "");
+  if (sDigits.length >= 4) return sDigits.slice(-4);
+  const pDigits = (parentPhone || "").replace(/\D/g, "");
+  if (pDigits.length >= 4) return pDigits.slice(-4);
+  return "";
+}
+
+function extractFirstDay(text: string): string {
+  const dateMatch = text.match(/(\d{1,2}\s*[/.월]\s*\d{1,2}일?(\s*\([월화수목금토일]\))?)/);
+  if (dateMatch) return dateMatch[1].replace(/\s+/g, "");
+  if (text.includes("오늘")) return "오늘";
+  if (text.includes("내일")) return "내일";
+  return "";
+}
+
+function extractNameFromFirstLine(line: string): string {
+  const stripped = line
+    .replace(/심학고?\s*예비고?\s*[123]/g, " ")
+    .replace(/교하고?\s*예비고?\s*[123]/g, " ")
+    .replace(/심학[123]|교하[123]/g, " ")
+    .replace(/예비고[123]|고[123]/g, " ")
+    .replace(/신규생?|재원생?|학생|영어|수강|등록|오늘부터|내일부터|오늘|내일/g, " ")
+    .trim();
+  const tok = stripped.split(/[\s,/|:：()[\]]+/).find(isKoreanName);
+  return tok ? tok.replace(/[^가-힣]/g, "") : "";
+}
+
+function hasClassHint(text: string): boolean {
+  return /(심학|교하|예비고|고[123]|gyoha)/i.test(text);
 }
 
 export function parseAcaOrKakaoText(
@@ -193,14 +225,15 @@ export function parseAcaOrKakaoText(
       }
 
       const class_name = normalizeClassName(classHint || joined, defaultClass);
-      if (name && (sPhone || pPhone)) {
+      if (name && (sPhone || pPhone || (hasHeader && nameIdx >= 0))) {
         out.push({
           tempId: `c-${Date.now()}-${idx}`,
           name,
           class_name,
           student_phone: sPhone,
           parent_phone: pPhone,
-          student_code: makeCode(name, class_name, sPhone, pPhone),
+          student_code: makeStudentCode(sPhone, pPhone),
+          first_day: extractFirstDay(joined),
           memo,
         });
       }
@@ -208,27 +241,53 @@ export function parseAcaOrKakaoText(
     if (out.length > 0) return out;
   }
 
-  // Freeform KakaoTalk block
-  const blocks = trimmed.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  // Freeform KakaoTalk block (full manager notice OR short desk notice without phone numbers)
+  const blankSplitBlocks = trimmed.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
   const nameLabels = trimmed.match(/(?:이름|학생명|성명|원생)\s*[:：]/g) || [];
-  const effective = nameLabels.length <= 1 ? [trimmed] : blocks;
+  let effective: string[];
+  if (nameLabels.length > 1) {
+    effective = blankSplitBlocks;
+  } else if (
+    blankSplitBlocks.length === 1 &&
+    lines.length >= 2 &&
+    lines.every((l) => Boolean(extractNameFromFirstLine(l)) && hasClassHint(l))
+  ) {
+    // Multiple short one-line desk notices pasted together (e.g. "표다은 심학예비고1\n김민수 교하예비고1")
+    effective = lines;
+  } else if (blankSplitBlocks.length > 1 && blankSplitBlocks.every((b) => Boolean(extractNameFromFirstLine(b.split(/\r?\n/)[0] || "")))) {
+    effective = blankSplitBlocks;
+  } else {
+    effective = [trimmed];
+  }
+
   const out: ParsedCandidate[] = [];
 
   effective.forEach((block, idx) => {
+    const blockLines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const firstLine = blockLines[0] || "";
     let name = "";
+
     const labeled = block.match(/(?:이름|학생명|성명|원생명?)\s*[:：]\s*([가-힣]{2,4})/);
-    if (labeled?.[1]) name = labeled[1].trim();
-    else {
-      const stuMatch = block.match(/([가-힣]{2,4})\s*학생/);
-      if (stuMatch?.[1] && isKoreanName(stuMatch[1])) name = stuMatch[1];
-      else {
-        const tok = block.split(/[\s,/|:：()[\]]+/).find(isKoreanName);
-        if (tok) name = tok.replace(/[^가-힣]/g, "");
+    if (labeled?.[1]) {
+      name = labeled[1].trim();
+    } else {
+      const fromFirst = extractNameFromFirstLine(firstLine);
+      if (fromFirst) {
+        name = fromFirst;
+      } else {
+        const stuMatch = block.match(/([가-힣]{2,4})\s*학생/);
+        if (stuMatch?.[1] && isKoreanName(stuMatch[1])) {
+          name = stuMatch[1];
+        } else {
+          const tok = block.split(/[\s,/|:：()[\]]+/).find(isKoreanName);
+          if (tok) name = tok.replace(/[^가-힣]/g, "");
+        }
       }
     }
+
     let sPhone = "";
     let pPhone = "";
-    for (const line of block.split(/\r?\n/)) {
+    for (const line of blockLines) {
       const phones = extractPhones(line);
       if (!phones.length) continue;
       if (/(학부모|어머|어머니|어머님|모|보호자|아버|부모)/.test(line) && !/(학생|본인)/.test(line)) {
@@ -248,15 +307,18 @@ export function parseAcaOrKakaoText(
     }
 
     const memoMatch = block.match(/(?:메모|비고|특이사항|참고)\s*[:：]\s*(.+)/);
+    const first_day = extractFirstDay(block);
     const class_name = normalizeClassName(block, defaultClass);
-    if (name && (sPhone || pPhone)) {
+
+    if (name) {
       out.push({
         tempId: `k-${Date.now()}-${idx}`,
         name,
         class_name,
         student_phone: sPhone,
         parent_phone: pPhone,
-        student_code: makeCode(name, class_name, sPhone, pPhone),
+        student_code: makeStudentCode(sPhone, pPhone),
+        first_day,
         memo: memoMatch?.[1]?.trim() || "",
       });
     }
@@ -474,53 +536,143 @@ export function buildAutoWeeklyFeedback(params: {
   return { attitude, diagnosis, prescription, fullKakaoText, latest: rec };
 }
 
-export function buildStep4Message(
+interface OnboardingClassTemplate {
+  fullLabel: string;
+  regularSchedule: string;
+  clinicSchedule: string;
+  extraClinic: string;
+  parentTextbooks: string;
+  studentTextbooks: string;
+}
+
+const ONBOARDING_TEMPLATES: Record<string, OnboardingClassTemplate> = {
+  심학1: {
+    fullLabel: "심학고 예비고1",
+    regularSchedule: "매주 화 / 목 18:00 ~ 20:00",
+    clinicSchedule: "화 · 목 정규 수업 연계 클리닉 (상세 시간 첫 등원 시 안내)",
+    extraClinic: "매주 금요일 / 토요일 오전 (주중 학습 미흡 학생에 한해 참석)",
+    parentTextbooks:
+      "시중 교재인 「어법끝 START (쎄듀)」, 「워드마스터 수능 2000 (이투스북)」과 함께 강사 자체 제작 교재(독해·서술형)로 진행합니다.\n자체 제작 교재는 학원에서 준비하여 배부할 예정이므로, 시중 교재 2권은 첫 등원하는 날(또는 구매 가능 시 바로) 개별 구매하여 지참해 주시면 됩니다.",
+    studentTextbooks:
+      "• 개별 구매: 어법끝 START (쎄듀), 워드마스터 수능 2000 (이투스북)\n• 학원 배부: 자체 제작 독해·서술형 교재 (첫날 학원에서 나눠드립니다)",
+  },
+  교하1: {
+    fullLabel: "교하고 예비고1",
+    regularSchedule: "매주 수 20:00 ~ 22:00 / 토 13:00 ~ 15:00",
+    clinicSchedule: "수 · 토 정규 수업 연계 클리닉 (상세 시간 첫 등원 시 안내)",
+    extraClinic: "매주 금요일 / 토요일 오전 (주중 학습 미흡 학생에 한해 참석)",
+    parentTextbooks:
+      "시중 교재인 「어법끝 START (쎄듀)」, 「워드마스터 수능 2000 (이투스북)」과 함께 강사 자체 제작 교재(독해·서술형)로 진행합니다.\n자체 제작 교재는 학원에서 준비하여 배부할 예정이므로, 시중 교재 2권은 첫 등원하는 날(또는 구매 가능 시 바로) 개별 구매하여 지참해 주시면 됩니다.",
+    studentTextbooks:
+      "• 개별 구매: 어법끝 START (쎄듀), 워드마스터 수능 2000 (이투스북)\n• 학원 배부: 자체 제작 독해·서술형 교재 (첫날 학원에서 나눠드립니다)",
+  },
+  심학2: {
+    fullLabel: "심학고 예비고2",
+    regularSchedule: "매주 월 / 수 18:00 ~ 20:00",
+    clinicSchedule: "매주 월 / 수 20:00 ~ 22:00 (수업 후 진행)",
+    extraClinic: "매주 금요일 / 토요일 오전 (주중 학습 미흡 학생에 한해 참석)",
+    parentTextbooks:
+      "시중 교재인 「어법끝 START (쎄듀)」, 「마더텅 고2 영어 미니 모의고사 (12문항)」, 「워드마스터 수능 2000 (이투스북)」 3권으로 진행합니다.\n교재는 모두 개별 구매하여 첫 등원하는 날(또는 구매 가능 시 바로) 지참해 주시면 됩니다.",
+    studentTextbooks:
+      "• 개별 구매(3권): 어법끝 START (쎄듀), 마더텅 고2 영어 미니 모의고사 (12문항), 워드마스터 수능 2000 (이투스북)",
+  },
+  심학3: {
+    fullLabel: "심학고 예비고3",
+    regularSchedule: "매주 화 20:00 ~ 22:00 / 토 15:00 ~ 17:00",
+    clinicSchedule: "매주 화 18:00 ~ 20:00 / 토 13:00 ~ 15:00 (수업 전 진행)",
+    extraClinic: "매주 금요일 / 토요일 오전 (주중 학습 미흡 학생에 한해 참석)",
+    parentTextbooks:
+      "시중 교재인 「어법끝 실전 모의고사 (쎄듀)」, 「EBS 수능 기출의 미래 영어독해 (EBS)」, 「워드마스터 수능 2000 (이투스북)」과 함께 강사 자체 제작 듣기 교재로 진행합니다.\n자체 듣기 교재는 학원에서 제본 배부할 예정이므로, 시중 교재 3권은 개별 구매하여 지참해 주시면 됩니다.",
+    studentTextbooks:
+      "• 개별 구매(3권): 어법끝 실전 모의고사 (쎄듀), EBS 수능 기출의 미래 영어독해, 워드마스터 수능 2000 (이투스북)\n• 학원 배부: 고3 실전 듣기 자체 제본 교재",
+  },
+};
+
+export function buildNewStudentParentMessage(
   name: string,
   className: string,
-  mode: "new" | "existing" = "new"
+  firstDay = ""
 ): string {
   const cls = getClassDef(className);
-  const ot = cls.otYoutubeUrl;
+  const tpl = ONBOARDING_TEMPLATES[cls.id] || ONBOARDING_TEMPLATES["심학1"];
+  const firstDayLine = firstDay.trim() ? `\n• 첫 등원일: ${firstDay.trim()}` : "";
 
-  if (mode === "new") {
-    const books =
-      cls.grade === 1
-        ? "시중 교재인 「어법끝 START (쎄듀)」, 「워드마스터 수능 2000 (이투스북)」과 함께 강사 자체 제작 교재(독해·서술형)로 진행합니다.\n자체 제작 교재는 학원에서 준비하여 배부할 예정이므로, 시중 교재 2권은 첫 등원하는 날 개별 구매하여 지참해 주시면 됩니다."
-        : cls.grade === 2
-        ? "시중 교재인 「어법끝 START (쎄듀)」, 「마더텅 고2 영어 미니 모의고사 (12문항)」, 「워드마스터 수능 2000 (이투스북)」으로 진행합니다.\n교재 3권은 첫 등원하는 날 개별 구매하여 지참해 주시면 됩니다."
-        : "시중 교재인 「어법끝 실전 모의고사 (쎄듀)」, 「EBS 수능 기출의 미래 영어독해」, 「워드마스터 수능 2000 (이투스북)」과 함께 고3 실전 영어듣기 자체 교재(학원 제본 배부)로 진행합니다.\n시중 교재 3권은 첫 등원하는 날 개별 구매하여 지참해 주시면 됩니다.";
+  return `[입시는이쌤 영어 · 김웅기T] ${tpl.fullLabel} 수강 안내
 
-    return `[입시는이쌤 영어 · 김웅기T] ${cls.school} 예비고${cls.grade} 수강 안내
-
-안녕하십니까, 학부모님 그리고 ${name} 학생.
+안녕하십니까, ${name} 학생 학부모님.
 입시는이쌤 고등부 ${cls.school} 영어를 담당하는 강사 김웅기입니다.
-${name} 학생의 등록을 진심으로 환영하며, 수업 시간표·교재 및 첫 수업 전 초기 상담 안내를 드립니다.
+${name} 학생의 등록을 진심으로 환영하며, 수업 시간표·교재 및 첫 수업 안내를 드립니다.
 
-1. 시간표 및 클리닉
-• 정규 수업: ${cls.schedule}
-• 정규 클리닉: ${cls.clinic}
-• 추가 의무 클리닉: 매주 금요일 / 토요일 오전 (주중 학습 미흡 학생에 한해 참석)
+1. 시간표 및 클리닉${firstDayLine}
+• 정규 수업: ${tpl.regularSchedule}
+• 정규 클리닉: ${tpl.clinicSchedule}
+• 추가 의무 클리닉: ${tpl.extraClinic}
 
 추가 의무 클리닉은 전체 학생이 아닌, 주중 단어 시험 미통과·과제 미흡·클리닉 성취도 부족 등 공백이 발생한 해당 학생에 한해 진행하는 보충 시간입니다. 보완 정도에 따라 귀가 시간이 달라질 수 있으며, 매주 수업 종료 후 출결·단어·클리닉 결과와 보완점을 담은 학부모 정밀 리포트를 발송해 드립니다.
 
 2. 교재
-${books}
+${tpl.parentTextbooks}
 
 3. 첫 수업 전 초기 상담(10~15분) 및 후속 안내
-첫 수업 전에 ${name} 학생과 10~15분 정도 1:1 초기 상담을 진행할 예정입니다. 학생의 현재 학습 상황과 강점·약점을 미리 파악하여 앞으로의 수업 및 학습 방향을 잡기 위함이니 부담 갖지 않으셔도 됩니다.
-학부모님은 별도로 참석하지 않으셔도 괜찮으며, 곧 전화드려 학생의 초기 상담 일정을 상의드리겠습니다. (첫 수업 완료 후에는 학생의 수업 태도와 학습 진단을 바탕으로 학부모님과 별도 상담을 진행할 예정입니다.)
+첫 수업 전(또는 첫 등원 시) ${name} 학생과 10~15분 정도 1:1 초기 상담을 진행할 예정입니다. 학생의 현재 학습 상황과 강점·약점을 미리 파악하여 앞으로의 수업 및 학습 방향을 잡기 위함이니 부담 갖지 않으셔도 됩니다.
+학부모님은 별도로 참석하지 않으셔도 괜찮으며, 곧 전화드려 인사 및 상담 일정을 상의드리겠습니다. (첫 수업 완료 후에는 학생의 수업 태도와 학습 진단을 바탕으로 학부모님과 별도 상담을 진행할 예정입니다.)
 
 4. 강사 OT 영상 안내
-자세한 제 소개 및 성과, 수업 내용과 연간 커리큘럼은 아래 OT 영상에서도 다시 확인하실 수 있습니다.
-▶ ${ot}
+자세한 제 소개 및 성과, 수업 내용과 연간 커리큘럼은 아래 OT 영상에서도 확인하실 수 있습니다.
+▶ ${cls.otYoutubeUrl}
 
 궁금하신 점 있으시면 언제든 이 번호로 연락 주시기 바랍니다. 학원을 믿고 선택해 주신 만큼 실질적인 결과로 끝까지 책임을 다하겠습니다. 감사합니다.
 
 입시는이쌤 영어 강사 김웅기 드림`;
+}
+
+export function buildNewStudentStudentMessage(
+  name: string,
+  className: string,
+  firstDay = ""
+): string {
+  const cls = getClassDef(className);
+  const tpl = ONBOARDING_TEMPLATES[cls.id] || ONBOARDING_TEMPLATES["심학1"];
+  const firstDayNote = firstDay.trim() ? ` (${firstDay.trim()} 첫 수업)` : "";
+
+  return `안녕하세요, ${name} 학생! 입시는이쌤 ${tpl.fullLabel} 영어 담당 김웅기 선생님입니다 😊
+등록 반갑고, 앞으로 함께 영어 확실하게 잡아봐요!
+
+■ 수업 시간${firstDayNote}
+• 정규 수업: ${tpl.regularSchedule}
+• 클리닉: ${tpl.clinicSchedule}
+
+■ 준비물 & 교재
+• 첫날은 필기구만 챙겨와도 괜찮습니다! (교재는 준비되는 대로 챙겨와 주세요)
+${tpl.studentTextbooks}
+
+■ 강사 OT 영상 (수업 전에 짧게 보고 오면 흐름 잡기 좋습니다!)
+▶ ${cls.otYoutubeUrl}
+
+첫 등원할 때 10분 정도 가볍게 1:1로 이야기 나누면서 현재 영어 학습 상황 함께 체크할 예정이에요. 부담 갖지 말고 편하게 오세요!
+이 번호 '김웅기 영어선생님'으로 저장해 두시고, 궁금한 점이나 지각·결석 이슈가 생기면 언제든 편하게 연락 주세요 🙌`;
+}
+
+export type Step4MessageMode = "new" | "new_parent" | "new_student" | "existing";
+
+export function buildStep4Message(
+  name: string,
+  className: string,
+  mode: Step4MessageMode = "new_parent",
+  firstDay = ""
+): string {
+  if (mode === "new" || mode === "new_parent") {
+    return buildNewStudentParentMessage(name, className, firstDay);
+  }
+  if (mode === "new_student") {
+    return buildNewStudentStudentMessage(name, className, firstDay);
   }
 
+  const cls = getClassDef(className);
+  const ot = cls.otYoutubeUrl;
+
   // Existing student opening notice
-  const firstDay =
+  const firstDayStr =
     cls.id === "심학1" ? "12월 17일(목) 18:00"
     : cls.id === "교하1" ? "12월 16일(수) 20:00"
     : cls.id === "심학2" ? "12월 16일(수) 18:00"
@@ -538,7 +690,7 @@ ${books}
 ■ 수업 및 클리닉 시간표
 • 정규 수업: ${cls.schedule}
 • 정규 클리닉: ${cls.clinic}
-• 첫 수업일: ${firstDay} (시중 교재는 ${bookDue} 수업 전까지 개별 구매 후 지참)
+• 첫 수업일: ${firstDayStr} (시중 교재는 ${bookDue} 수업 전까지 개별 구매 후 지참)
 
 ■ 강사 OT 영상 안내
 자세한 제 소개 및 성과, 수업 내용과 연간 커리큘럼은 아래 OT 영상에서 확인하실 수 있습니다.
@@ -547,6 +699,24 @@ ${books}
 금일 오후 10시 이후부터 이번 주 중으로 순차적으로 간단한 인사 및 겨울방학 학습 방향 안내차 전화드리겠습니다. 통화가 어려우신 시간대가 있으실 경우 미리 회신해 주시면 맞추어 연락드리겠습니다. 감사합니다.
 
 입시는이쌤 영어 강사 김웅기 드림`;
+}
+
+export function buildSmsUrl(phone: string, body: string): string {
+  const digits = (phone || "").replace(/\D/g, "");
+  const encoded = encodeURIComponent(body);
+  const isApple =
+    typeof navigator !== "undefined" &&
+    /iPad|iPhone|iPod|Macintosh/i.test(navigator.userAgent);
+  const sep = isApple ? "&" : "?";
+  return `sms:${digits}${sep}body=${encoded}`;
+}
+
+export function getSmsByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    bytes += text.charCodeAt(i) > 127 ? 2 : 1;
+  }
+  return bytes;
 }
 
 export { WK_CLASSES };
