@@ -110,6 +110,7 @@ const SUB_BARS: Array<{
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [updatedStamp, setUpdatedStamp] = useState("");
+  const [isAssistant, setIsAssistant] = useState(false);
 
   useEffect(() => {
     const now = new Date();
@@ -119,7 +120,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     const hh = String(now.getHours()).padStart(2, "0");
     const min = String(now.getMinutes()).padStart(2, "0");
     setUpdatedStamp(`${yyyy}-${mm}-${dd} ${hh}:${min}`);
-  }, []);
+    if (typeof document !== "undefined") {
+      setIsAssistant(document.cookie.includes("admin_role_ui=assistant"));
+    }
+  }, [pathname]);
+
+  const visibleRailItems = isAssistant
+    ? RAIL_ITEMS.filter((item) => item.href !== "/admin/finance")
+    : RAIL_ITEMS;
 
   if (!pathname || pathname.startsWith("/admin/login")) {
     return <>{children}</>;
@@ -151,7 +159,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </Link>
 
           <nav className="flex flex-col items-center gap-1.5 w-full">
-            {RAIL_ITEMS.map((item) => {
+            {visibleRailItems.map((item) => {
               const Icon = item.icon;
               const active = item.match(pathname);
               return (
@@ -241,10 +249,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   </button>
                 </div>
 
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 wk-chip-live w-fit">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#789B86]" />
-                  <span>실시간 연동됨</span>
-                </span>
+                <div className="flex items-center gap-2">
+                  {isAssistant && (
+                    <span className="inline-flex items-center text-[11px] font-bold px-2.5 py-1 bg-[#111113] text-white">
+                      조교 모드
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 wk-chip-live w-fit">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#789B86]" />
+                    <span>실시간 연동됨</span>
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -261,7 +276,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               className="px-5 sm:px-8 pb-4.5 border-b border-[#EEEEEE] flex items-center gap-1 flex-wrap"
               aria-label="관리 메뉴"
             >
-              {RAIL_ITEMS.map((tab) => {
+              {visibleRailItems.map((tab) => {
                 const active = tab.match(pathname);
                 return (
                   <Link

@@ -47,11 +47,16 @@ export function proxy(request: NextRequest) {
   // 5. 관리자 경로 보호 (/admin/login 제외 모든 /admin/*)
   if (pathname.startsWith("/admin")) {
     const adminAuth = request.cookies.get("admin_auth")?.value;
+    const adminRole = request.cookies.get("admin_role")?.value;
     const studentId = request.cookies.get("student_id")?.value;
     if (!adminAuth && studentId !== "__admin__") {
       const loginUrl = new URL("/admin/login", request.url);
       loginUrl.searchParams.set("redirect", pathname);
       return NextResponse.redirect(loginUrl);
+    }
+    // 조교 계정은 매출/정산(/admin/finance) 접근 차단
+    if (adminRole === "assistant" && pathname.startsWith("/admin/finance")) {
+      return NextResponse.redirect(new URL("/admin", request.url));
     }
     return NextResponse.next();
   }

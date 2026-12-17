@@ -13,11 +13,13 @@ export default async function HomePage() {
   const cookieStore = await cookies();
   const studentId = cookieStore.get("student_id")?.value;
   const adminAuth = cookieStore.get("admin_auth")?.value;
+  const adminRole = cookieStore.get("admin_role")?.value;
   const isLoggedIn = !!(studentId || adminAuth);
 
   const supabase = await createClient();
 
   let loggedStudentName: string | null = null;
+  let loggedStudentRealName: string | null = null;
   let loggedStudentClass: string | null = null;
   if (studentId && studentId !== "__admin__") {
     const { data: st } = await supabase
@@ -27,10 +29,12 @@ export default async function HomePage() {
       .single();
     if (st) {
       loggedStudentName = st.nickname || st.name;
+      loggedStudentRealName = st.name;
       loggedStudentClass = st.class_name || null;
     }
   } else if (studentId === "__admin__" || adminAuth) {
-    loggedStudentName = "김웅기T";
+    loggedStudentName = adminRole === "assistant" ? "조교T" : "김웅기T";
+    loggedStudentRealName = loggedStudentName;
   }
 
   const { data: pinnedNotices } = await supabase
@@ -135,16 +139,15 @@ export default async function HomePage() {
             </div>
 
             <p className="mt-10 sm:mt-16 max-w-[780px] jp-display-title">
-              입시 영어, 체계적인 학습으로
+              오직 {loggedStudentRealName || "학생 여러분"}만을 위한
               <br />
-              준비하고 성적 향상까지
-              <br />
-              완성하세요.
+              학습 플랫폼.
             </p>
 
-            <p className="mt-6 text-[15px] sm:text-[16px] leading-[24px] text-[#777777] max-w-[640px]">
-              입시는이쌤 김웅기T 고등부 영어 학습 포털 — 실시간 시험·과제 채점, 성적 추이, 반별
-              자료 및 복습 영상
+            <p className="mt-6 text-[15px] sm:text-[16px] leading-[26px] text-[#777777] max-w-[640px]">
+              입시는이쌤 김웅기T 고등부 영어 학습 포털
+              <br />
+              — 실시간 시험·과제 채점, 성적 추이, 반별 자료 및 복습 영상
             </p>
 
             <div className="mt-14 sm:mt-24 flex items-center gap-7 sm:gap-10 flex-wrap">

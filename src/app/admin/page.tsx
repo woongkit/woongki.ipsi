@@ -66,11 +66,18 @@ export default function AdminPage() {
   const [activeCategory, setActiveCategory] = useState<CategoryKey>("exam");
   const [searchQuery, setSearchQuery] = useState("");
   const [showLegacy, setShowLegacy] = useState(false);
+  const [isAssistant, setIsAssistant] = useState(false);
 
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [exams, setExams] = useState<ExamRow[]>([]);
   const [submissions, setSubmissions] = useState<SubRow[]>([]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      setIsAssistant(document.cookie.includes("admin_role_ui=assistant"));
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -170,7 +177,7 @@ export default function AdminPage() {
     { key: "homework", label: "과제 OMR", countLabel: `${homeworkItems.length}건`, icon: ClipboardList },
     { key: "clinic", label: "출결·클리닉", countLabel: "2개 모듈", icon: CalendarCheck },
     { key: "materials", label: "자료·영상", countLabel: "3개 모듈", icon: Play },
-    { key: "ops", label: "원생·정산", countLabel: `${students.length}명`, icon: Users },
+    { key: "ops", label: isAssistant ? "원생 관리" : "원생·정산", countLabel: `${students.length}명`, icon: Users },
   ];
 
   const activeCategoryLabel = categories.find((c) => c.key === activeCategory)?.label || "정규 TEST";
@@ -240,14 +247,18 @@ export default function AdminPage() {
         tone: "live",
         href: "/admin/students",
       },
-      {
-        cls: "정산",
-        title: "비율제 매출 · 수강료 × 정산 비율 × 3.3% 세후 실수령",
-        date: "월간 정산",
-        pill: "시뮬레이터",
-        tone: "retest",
-        href: "/admin/finance",
-      },
+      ...(isAssistant
+        ? []
+        : [
+            {
+              cls: "정산",
+              title: "비율제 매출 · 수강료 × 정산 비율 × 3.3% 세후 실수령",
+              date: "월간 정산",
+              pill: "시뮬레이터",
+              tone: "retest" as const,
+              href: "/admin/finance",
+            },
+          ]),
     ],
   };
 
@@ -287,13 +298,17 @@ export default function AdminPage() {
       footer: "자료실 · 복습 영상 · 공지사항",
       href: "/admin/resources",
     },
-    {
-      index: "06",
-      metric: "비율제 3.3%",
-      title: "비율제 매출·정산",
-      footer: "반별 원생 × 수강료 실수령 시뮬레이터",
-      href: "/admin/finance",
-    },
+    ...(isAssistant
+      ? []
+      : [
+          {
+            index: "06",
+            metric: "비율제 3.3%",
+            title: "비율제 매출·정산",
+            footer: "반별 원생 × 수강료 실수령 시뮬레이터",
+            href: "/admin/finance",
+          },
+        ]),
   ];
 
   const currentListCount =

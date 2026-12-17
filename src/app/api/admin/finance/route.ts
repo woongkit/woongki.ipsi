@@ -8,15 +8,17 @@ function adminClient() {
   );
 }
 
-function isAdmin(req: NextRequest) {
-  return (
+function isOwnerAdmin(req: NextRequest) {
+  const isAuthed =
     req.cookies.get("admin_auth")?.value === "1" ||
-    req.cookies.get("student_id")?.value === "__admin__"
-  );
+    req.cookies.get("student_id")?.value === "__admin__";
+  if (!isAuthed) return false;
+  if (req.cookies.get("admin_role")?.value === "assistant") return false;
+  return true;
 }
 
 export async function GET(req: NextRequest) {
-  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isOwnerAdmin(req)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const db = adminClient();
   const { data } = await db.from("finance_settings").select("*").eq("id", "default").maybeSingle();
   return NextResponse.json({
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isOwnerAdmin(req)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const body = await req.json();
   const db = adminClient();
   const payload = {
