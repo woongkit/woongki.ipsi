@@ -173,7 +173,7 @@ export default function AdminPage() {
     countLabel: string;
     icon: typeof FileText;
   }> = [
-    { key: "exam", label: "정규 TEST", countLabel: `${regularExams.length}건`, icon: FileText },
+    { key: "exam", label: "정규 TEST · OMR", countLabel: `${regularExams.length + 2}건`, icon: FileText },
     { key: "homework", label: "과제 OMR", countLabel: `${homeworkItems.length}건`, icon: ClipboardList },
     { key: "clinic", label: "출결·클리닉", countLabel: "2개 모듈", icon: CalendarCheck },
     { key: "materials", label: "자료·영상", countLabel: "3개 모듈", icon: Play },
@@ -279,10 +279,10 @@ export default function AdminPage() {
     },
     {
       index: "03",
-      metric: `${exams.length}건`,
-      title: "시험·QR OMR·오답 아카이브",
-      footer: `정규 ${regularExams.length} · 과제 OMR ${homeworkItems.length}`,
-      href: "/admin/exams",
+      metric: "실시간 OMR",
+      title: "웹 OMR · 문항별 오답률 TOP",
+      footer: "마더텅 고2 미니모고 1회 · ANTIFREEZE VOL.1",
+      href: "/admin/omr",
     },
     {
       index: "04",
@@ -433,6 +433,50 @@ export default function AdminPage() {
         <div className="w-full border-t border-[#EEEEEE]">
           {activeCategory === "exam" && (
             <>
+              <div className="grid grid-cols-[64px_1fr_auto] sm:grid-cols-[76px_1fr_140px_64px] items-center gap-3 sm:gap-4 px-2 py-3.5 border-b border-[#EEEEEE] bg-[#FAFAFB] hover:bg-[#F4F5F7] transition-colors group">
+                <span className="text-[11px] font-bold text-[#111113]">심학2</span>
+                <div className="flex items-baseline gap-2.5 min-w-0">
+                  <span className="text-[14px] font-bold text-[#08090A] truncate">
+                    [무로그인 웹 OMR] 마더텅 고2 미니모고 1회차 (12문항)
+                  </span>
+                  <span className="text-[11px] text-[#888888] shrink-0 wk-nums">
+                    LIVE OMR
+                  </span>
+                </div>
+                <div className="flex justify-start">
+                  <span className="inline-flex items-center text-[11px] font-semibold px-2.5 py-1 wk-chip-live">
+                    오답률 실시간 집계
+                  </span>
+                </div>
+                <Link
+                  href="/admin/omr"
+                  className="hidden sm:block text-[12px] font-bold text-[#08090A] text-right"
+                >
+                  열기
+                </Link>
+              </div>
+              <div className="grid grid-cols-[64px_1fr_auto] sm:grid-cols-[76px_1fr_140px_64px] items-center gap-3 sm:gap-4 px-2 py-3.5 border-b border-[#EEEEEE] bg-[#FAFAFB] hover:bg-[#F4F5F7] transition-colors group">
+                <span className="text-[11px] font-bold text-[#111113]">고1</span>
+                <div className="flex items-baseline gap-2.5 min-w-0">
+                  <span className="text-[14px] font-bold text-[#08090A] truncate">
+                    [무로그인 웹 OMR] ANTIFREEZE! VOL. 1 (80문항 · DAY 01~08)
+                  </span>
+                  <span className="text-[11px] text-[#888888] shrink-0 wk-nums">
+                    LIVE OMR
+                  </span>
+                </div>
+                <div className="flex justify-start">
+                  <span className="inline-flex items-center text-[11px] font-semibold px-2.5 py-1 wk-chip-live">
+                    DAY 필터 지원
+                  </span>
+                </div>
+                <Link
+                  href="/admin/omr"
+                  className="hidden sm:block text-[12px] font-bold text-[#08090A] text-right"
+                >
+                  열기
+                </Link>
+              </div>
               {loading ? (
                 <div className="py-8 text-center text-[13px] text-[#666666] border-b border-[#EEEEEE]">
                   데이터를 불러오는 중입니다...

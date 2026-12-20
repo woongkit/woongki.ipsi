@@ -303,3 +303,34 @@ CREATE INDEX IF NOT EXISTS idx_daily_records_retest ON public.daily_records(rete
 CREATE INDEX IF NOT EXISTS idx_student_visits_visited_at ON public.student_visits(visited_at DESC);
 CREATE INDEX IF NOT EXISTS idx_level_test_submitted_at ON public.level_test_submissions(submitted_at DESC);
 CREATE INDEX IF NOT EXISTS idx_level_test_grade ON public.level_test_submissions(grade);
+
+-- ============================================================
+-- Universal No-Login Web OMR Submissions (omr_submissions)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS public.omr_submissions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  exam_key text NOT NULL,
+  exam_title text NOT NULL,
+  scope_label text NOT NULL DEFAULT '전체',
+  class_name text NOT NULL,
+  student_name text NOT NULL,
+  answers jsonb NOT NULL DEFAULT '{}'::jsonb,
+  question_results jsonb NOT NULL DEFAULT '[]'::jsonb,
+  total_questions integer NOT NULL DEFAULT 0,
+  answered_count integer NOT NULL DEFAULT 0,
+  correct_count integer NOT NULL DEFAULT 0,
+  wrong_count integer NOT NULL DEFAULT 0,
+  score integer NOT NULL DEFAULT 0,
+  max_score integer NOT NULL DEFAULT 0,
+  percentage numeric(5,1) NOT NULL DEFAULT 0,
+  wrong_numbers integer[] NOT NULL DEFAULT '{}',
+  submitted_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_omr_submissions_exam_key_submitted
+  ON public.omr_submissions (exam_key, submitted_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_omr_submissions_class_name
+  ON public.omr_submissions (class_name);
+
+ALTER TABLE public.omr_submissions ENABLE ROW LEVEL SECURITY;

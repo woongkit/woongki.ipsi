@@ -1,0 +1,1159 @@
+export type OmrClassId = "심학1" | "교하1" | "심학2" | "심학3";
+
+export const OMR_CLASS_OPTIONS: OmrClassId[] = ["심학2", "심학1", "교하1", "심학3"];
+
+export const CIRCLED_NUMS = ["", "①", "②", "③", "④", "⑤"] as const;
+
+export interface OmrQuestion {
+  num: number;
+  answer: number;
+  points: number;
+  type: string;
+  source?: string;
+  unit?: string;
+  day?: string;
+  section?: string;
+  rationale?: string;
+}
+
+export interface OmrExamSet {
+  key: string;
+  shortTitle: string;
+  title: string;
+  subtitle: string;
+  targetClasses: OmrClassId[];
+  defaultClass: OmrClassId;
+  supportsDayFilter: boolean;
+  dayOptions?: string[];
+  questions: OmrQuestion[];
+}
+
+export interface OmrQuestionResult {
+  num: number;
+  studentAnswer: number | null;
+  correctAnswer: number;
+  isCorrect: boolean;
+  points: number;
+  type: string;
+  source?: string;
+  day?: string;
+  section?: string;
+}
+
+export interface OmrSubmissionRow {
+  id: string;
+  exam_key: string;
+  exam_title: string;
+  scope_label: string;
+  class_name: string;
+  student_name: string;
+  answers: Record<string, number>;
+  question_results: OmrQuestionResult[];
+  total_questions: number;
+  answered_count: number;
+  correct_count: number;
+  wrong_count: number;
+  score: number;
+  max_score: number;
+  percentage: number;
+  wrong_numbers: number[];
+  submitted_at: string;
+}
+
+const MT_G2_MINI_01_QUESTIONS: OmrQuestion[] = [
+  {
+    "num": 1,
+    "answer": 3,
+    "points": 2,
+    "type": "글의 목적",
+    "source": "2026년 9월 18번",
+    "rationale": "학교 홍보 책자 인쇄 비용을 문의하려고 (we would like to ask you how much it would cost)"
+  },
+  {
+    "num": 2,
+    "answer": 2,
+    "points": 2,
+    "type": "심경 변화",
+    "source": "2024년 9월 19번",
+    "rationale": "nervous → relieved (uneasy, trembling voice → burden vanished, stretched out with comfort)"
+  },
+  {
+    "num": 3,
+    "answer": 4,
+    "points": 2,
+    "type": "글의 요지",
+    "source": "2024년 10월 22번",
+    "rationale": "측정은 이미 정립된 이론들을 토대로 값을 구하는 과정이다"
+  },
+  {
+    "num": 4,
+    "answer": 2,
+    "points": 2,
+    "type": "글의 주제",
+    "source": "2026년 3월 23번",
+    "rationale": "purposeful lighting for shaping scenes and shifts in performance"
+  },
+  {
+    "num": 5,
+    "answer": 2,
+    "points": 3,
+    "type": "어법",
+    "source": "2026년 6월 29번",
+    "rationale": "② producing → produced (주어 Mailed-out coupons의 본동사 자리)"
+  },
+  {
+    "num": 6,
+    "answer": 5,
+    "points": 3,
+    "type": "문맥상 어휘",
+    "source": "2025년 10월 30번",
+    "rationale": "⑤ rejecting → accepting (가족의 존재에서 기인하는 불평등을 받아들이면서)"
+  },
+  {
+    "num": 7,
+    "answer": 3,
+    "points": 3,
+    "type": "빈칸 추론",
+    "source": "2026년 9월 34번",
+    "rationale": "accumulate over time but are not apparent day to day"
+  },
+  {
+    "num": 8,
+    "answer": 4,
+    "points": 3,
+    "type": "빈칸 추론",
+    "source": "2026년 3월 34번",
+    "rationale": "recognise silence not as an absence but as meaningful data"
+  },
+  {
+    "num": 9,
+    "answer": 3,
+    "points": 2,
+    "type": "흐름과 무관한 문장",
+    "source": "2026년 6월 35번",
+    "rationale": "③ 배경·창작자·역사적 맥락의 영향을 받지 않고 보아야 한다는 문장은 글의 흐름과 반대"
+  },
+  {
+    "num": 10,
+    "answer": 5,
+    "points": 2,
+    "type": "문장 삽입",
+    "source": "2026년 6월 38번",
+    "rationale": "⑤ 탈감각화(desensitization) 직후 '이 문제적 과정의 다음 단계(The next step)'로 연결"
+  },
+  {
+    "num": 11,
+    "answer": 1,
+    "points": 2,
+    "type": "장문 제목",
+    "source": "2026년 6월 41번",
+    "rationale": "Oil Under Threat: Innovation Reshapes the Energy Landscape"
+  },
+  {
+    "num": 12,
+    "answer": 5,
+    "points": 2,
+    "type": "장문 어휘",
+    "source": "2026년 6월 42번",
+    "rationale": "⑤ (e) exclude → develop (석유 의존에서 벗어나 다른 산업을 개발하려 노력)"
+  }
+];
+
+const ANTIFREEZE_VOL1_QUESTIONS: OmrQuestion[] = [
+  {
+    "num": 1,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2026년 3월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "수업",
+    "rationale": "개인적 일화로 청중과 유대감(bond)을 형성하는 것이 가장 효과적인 설득 방법"
+  },
+  {
+    "num": 2,
+    "answer": 5,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2026년 3월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "수업",
+    "rationale": "신경 가소성 덕분에 반복 노출(repeated exposure)과 변화 의지로 식성 변화 가능"
+  },
+  {
+    "num": 3,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2025년 3월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "수업",
+    "rationale": "몸짓은 말을 보완하되 지나치지 않게 균형(balance) 있게 사용해야 함"
+  },
+  {
+    "num": 4,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2025년 3월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "숙제",
+    "rationale": "과학은 지식 수집보다 현재 지식의 불확실성을 줄이는 과정(reducing uncertainties)"
+  },
+  {
+    "num": 5,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2024년 3월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "숙제",
+    "rationale": "현실의 어려움을 긍정적인 진술문(positive statements)으로 바꿔 쓰면 자신감 형성"
+  },
+  {
+    "num": 6,
+    "answer": 3,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2024년 3월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "숙제",
+    "rationale": "일상 개선 아이디어를 발전시키는 누구나 나이·경험과 무관하게 리더가 될 수 있음"
+  },
+  {
+    "num": 7,
+    "answer": 5,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2023년 3월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "숙제",
+    "rationale": "자신의 에너지 정점(energy peaks) 시간대를 파악해 가장 힘든 일을 배치하라"
+  },
+  {
+    "num": 8,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2023년 3월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "숙제",
+    "rationale": "숙련된 학습자는 획일적 방식이 아니라 상황에 맞는 유연한 전략을 선택함"
+  },
+  {
+    "num": 9,
+    "answer": 5,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2022년 3월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 01",
+    "section": "숙제",
+    "rationale": "작은 일(침대 정리)을 제대로 해내야 큰일도 잘 해낼 수 있음"
+  },
+  {
+    "num": 10,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2026년 6월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "수업",
+    "rationale": "부모가 직접 코치로 나서서 자녀가 올바른 가치를 단계별로 배우도록 이끌어야 함"
+  },
+  {
+    "num": 11,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2026년 6월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "수업",
+    "rationale": "한 분야에만 좁히지 않고 폭넓은 경험(breadth of experience)이 창의성의 열쇠"
+  },
+  {
+    "num": 12,
+    "answer": 5,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2025년 6월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "수업",
+    "rationale": "습관 형성은 순전한 편리성(convenience)의 영향을 크게 받으므로 편리성에 주목해야 함"
+  },
+  {
+    "num": 13,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2022년 3월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "수면은 단순 휴식이 아니라 건강 유지·학습·최상의 기능 발휘를 돕는 필수 활동"
+  },
+  {
+    "num": 14,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2025년 6월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "침묵 서약처럼 말하는 양을 줄일수록(the less you say) 상대의 말을 더 잘 듣게 됨"
+  },
+  {
+    "num": 15,
+    "answer": 1,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2024년 6월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "주변 공간을 정돈하면 긍정적 분위기와 마음의 평화·삶의 변화가 뒤따름"
+  },
+  {
+    "num": 16,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2024년 6월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "거창한 행동이 아니라 인사·함께 앉기 같은 사소한 관심이 타인에게 큰 힘이 됨"
+  },
+  {
+    "num": 17,
+    "answer": 5,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2023년 6월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "일정표를 둘로 나누면 산만해지므로 업무와 개인 일정을 한 곳에 통합 정리하라"
+  },
+  {
+    "num": 18,
+    "answer": 3,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2023년 6월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "컴퓨터화 이후 기업 업무(예약·계산 등)가 소비자에게 전가되어 소비자 일이 늘었음"
+  },
+  {
+    "num": 19,
+    "answer": 5,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2022년 6월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "생산적 회의를 위해 논의할 안건 목록을 미리 작성해 참석자에게 공유해야 함"
+  },
+  {
+    "num": 20,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2022년 6월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 02",
+    "section": "숙제",
+    "rationale": "감정은 때로 부정확해 사실이 아닌 방향으로 상황을 오해하게 만들 수 있음"
+  },
+  {
+    "num": 21,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2026년 9월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "수업",
+    "rationale": "학습 게임의 목표는 오락(entertainment)이 아니라 참여와 상호작용을 통한 학습 성과"
+  },
+  {
+    "num": 22,
+    "answer": 3,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2026년 9월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "수업",
+    "rationale": "단순 시각화보다 원하는 바에 부합하는 신념 체계(belief system)로 업그레이드해야 함"
+  },
+  {
+    "num": 23,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2025년 9월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "수업",
+    "rationale": "수업 첫 몇 분이 분위기를 결정하므로 효과적 시작을 위한 시작 루틴을 마련해야 함"
+  },
+  {
+    "num": 24,
+    "answer": 3,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2025년 9월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "숙제",
+    "rationale": "원예 활동은 근력·유연성 등 신체 건강뿐 아니라 스트레스 완화 등 정신 건강에도 유익"
+  },
+  {
+    "num": 25,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2024년 9월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "숙제",
+    "rationale": "자녀의 영재성을 과도하게 자랑하면 아이에게 부담과 왜곡된 자아상을 줄 수 있음"
+  },
+  {
+    "num": 26,
+    "answer": 3,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2024년 9월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "숙제",
+    "rationale": "진화론적 관점에서 감정은 인류가 환경 위협 속에서 적응·생존하도록 도와 존재함"
+  },
+  {
+    "num": 27,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2023년 9월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "숙제",
+    "rationale": "아이는 말이 아니라 어른의 행동을 보고 배우므로 일상 행동으로 모범을 보여야 함"
+  },
+  {
+    "num": 28,
+    "answer": 4,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2023년 9월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "숙제",
+    "rationale": "반복 거래가 많은 현대에는 양측에 유리한 윈윈(win-win) 협상으로 관계를 지켜야 함"
+  },
+  {
+    "num": 29,
+    "answer": 4,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2022년 9월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 03",
+    "section": "숙제",
+    "rationale": "청자는 다시 듣기가 불가능하므로 글쓰기보다 말할 때 더 많은 단어로 충분히 설명해야 함"
+  },
+  {
+    "num": 30,
+    "answer": 5,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2026년 10월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "수업",
+    "rationale": "세계인의 연결과 공통 과제를 고려해 기존 정체성 위에 세계 시민 정체성을 덧입혀야 함"
+  },
+  {
+    "num": 31,
+    "answer": 5,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2026년 10월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "수업",
+    "rationale": "주(week)·근무시간·은퇴연령 등 시간 인식과 활용은 자연이 아닌 문화·사회적 산물"
+  },
+  {
+    "num": 32,
+    "answer": 1,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2025년 10월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "수업",
+    "rationale": "장기적 인간관계를 유지하려면 안부·가치 공유 등 소통을 이어 가려는 의식적 노력이 필요"
+  },
+  {
+    "num": 33,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2022년 9월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "과도한 교실 벽 장식은 시각적 과자극으로 아이들의 집중력과 학업 성취를 떨어뜨림"
+  },
+  {
+    "num": 34,
+    "answer": 4,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2025년 10월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "해양 변화 대책을 논의하려면 먼저 해양이 어떻게 작동하는지 맥락을 이해해야 함"
+  },
+  {
+    "num": 35,
+    "answer": 2,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2024년 10월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "운동 시간이 부족하므로 집안일 도중 스쿼트 등 짧은 운동을 병행할 기회로 삼으라"
+  },
+  {
+    "num": 36,
+    "answer": 5,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2024년 10월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "목격자 식별 실험처럼 무의식적 첫 반응이 논리적·신중한 분석보다 정확할 수 있음"
+  },
+  {
+    "num": 37,
+    "answer": 4,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2023년 11월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "졸업 후에는 성장이 자발적 영역이 되므로 스스로 시간과 에너지를 투자해 배워야 함"
+  },
+  {
+    "num": 38,
+    "answer": 5,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2023년 11월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "소설에 조사 내용을 다 넣으면 지루해지므로 인간의 경험을 드러내는 세부 사항만 담아야 함"
+  },
+  {
+    "num": 39,
+    "answer": 5,
+    "points": 1,
+    "type": "주장 추론",
+    "source": "2022년 11월 고1 학평 20번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "상업용 블로그도 홍보만 하지 말고 독자가 흥미 있어 할 무료 정보를 제공해야 성공함"
+  },
+  {
+    "num": 40,
+    "answer": 1,
+    "points": 1,
+    "type": "요지 추론",
+    "source": "2022년 11월 고1 학평 22번",
+    "unit": "UNIT 01",
+    "day": "DAY 04",
+    "section": "숙제",
+    "rationale": "지나치게 비관적·공포스러운 뉴스는 통제감을 뺏어 사람들이 문제 대처를 포기하게 만듦"
+  },
+  {
+    "num": 41,
+    "answer": 3,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2026년 3월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "수업",
+    "rationale": "또래 동조 경향은 14세 정점 이후 16~17세에 감소 — 연령에 따른 동조 경향 변화"
+  },
+  {
+    "num": 42,
+    "answer": 5,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2026년 3월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "수업",
+    "rationale": "즐거운 습관(오디오북)과 힘든 습관(운동)을 결합하는 유혹 묶기(temptation bundling)"
+  },
+  {
+    "num": 43,
+    "answer": 5,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2025년 3월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "수업",
+    "rationale": "관계성·연결감(connected relationships)이 충족될 때 동기 부여와 지속력이 강화됨"
+  },
+  {
+    "num": 44,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2025년 3월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "숙제",
+    "rationale": "소리 내어 읽기(reading aloud)는 뇌 활동·집중력과 발표 능력을 동시에 향상시킴"
+  },
+  {
+    "num": 45,
+    "answer": 1,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2024년 3월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "숙제",
+    "rationale": "윤작(crop rotation)은 각 작물이 토양을 비옥하게 해 지속 가능한 토양 건강을 유지함"
+  },
+  {
+    "num": 46,
+    "answer": 5,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2024년 3월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "숙제",
+    "rationale": "그림을 과하게 덧칠(overwork)하지 말고 한 발 물러서서 끝낼 적절한 시점을 찾으라"
+  },
+  {
+    "num": 47,
+    "answer": 1,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2023년 3월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "숙제",
+    "rationale": "임금·여가 증가와 철도·항공 교통 발달이 관광 산업 확장을 이끌어 낸 요인들"
+  },
+  {
+    "num": 48,
+    "answer": 2,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2023년 3월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "숙제",
+    "rationale": "보상이 좋은 성공적 경력이 오히려 빠져나오기 힘든 안락한 틀(comfortable rut)이 되는 함정"
+  },
+  {
+    "num": 49,
+    "answer": 4,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2022년 3월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 05",
+    "section": "숙제",
+    "rationale": "농사부터 주택 냉난방 설계까지 기후에 대한 지식이 인간 생활 전반에 광범위하게 영향"
+  },
+  {
+    "num": 50,
+    "answer": 3,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2026년 6월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "수업",
+    "rationale": "파괴적인 수치심(shame)과 달리 죄책감(guilt)은 사과·행동 개선을 이끄는 건설적 동기"
+  },
+  {
+    "num": 51,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2026년 6월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "수업",
+    "rationale": "SNS 스크롤로 급상승한 도파민이 항상성 때문에 기준선 아래로 급락하는 도파민 시소 현상"
+  },
+  {
+    "num": 52,
+    "answer": 5,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2025년 6월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "수업",
+    "rationale": "과학적 이해만으로는 문제를 해결할 수 없으며 실제 행동(act on)이 뒤따라야 함"
+  },
+  {
+    "num": 53,
+    "answer": 2,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2022년 3월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "감정을 세밀한 어휘로 이름 붙이는 능력(emotional granularity)이 감정 조절과 안녕에 유익"
+  },
+  {
+    "num": 54,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2025년 6월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "사람마다 뇌·경험이 달라 객관적 현실이 아닌 각자의 해석대로 세상을 다르게 봄"
+  },
+  {
+    "num": 55,
+    "answer": 5,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2024년 6월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "쉬운 길 대신 역경(hardship)에 맞서 싸울 때 비로소 진정한 힘과 기량이 길러짐"
+  },
+  {
+    "num": 56,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2024년 6월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "행동은 스스로 믿는 정체성(who you think you are)의 반영이며 정체성이 행동을 이끔"
+  },
+  {
+    "num": 57,
+    "answer": 2,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2023년 6월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "대다수 사람들이 자신이 평균 이상이라고 믿는 보편적 착각(Lake Wobegon effect)"
+  },
+  {
+    "num": 58,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2023년 6월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "부유한 국가도 빠른 삶의 속도로 인한 시간 압박·빈곤(time-poor) 스트레스를 겪음"
+  },
+  {
+    "num": 59,
+    "answer": 2,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2022년 6월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "아이들은 간식 세기·비교 등 일상 활동과 경험을 통해 수량과 수학 개념을 형성함"
+  },
+  {
+    "num": 60,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2022년 6월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 06",
+    "section": "숙제",
+    "rationale": "스마트폰·은행·항공·공장 등 현대 문명 모든 영역에 알고리즘이 스며든 알고리즘 시대"
+  },
+  {
+    "num": 61,
+    "answer": 2,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2026년 9월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "수업",
+    "rationale": "환경 재앙 속에서 인류 생존과 진화 가능성을 지키는 인간 마음의 다양성(variation)"
+  },
+  {
+    "num": 62,
+    "answer": 4,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2026년 9월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "수업",
+    "rationale": "계획은 세우되 그대로 되지 않아도 괜찮다(연필로 쓰기)는 불확실성 수용 태도"
+  },
+  {
+    "num": 63,
+    "answer": 2,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2025년 9월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "수업",
+    "rationale": "망원경·센서 등 인간의 감각 능력을 증폭하고 인식 범위를 넓혀 주는 도구들"
+  },
+  {
+    "num": 64,
+    "answer": 2,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2025년 9월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "숙제",
+    "rationale": "동물 실험과 의학 발전의 상관관계는 법적 의무 때문이지 인과 근거가 아니라는 반론"
+  },
+  {
+    "num": 65,
+    "answer": 4,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2024년 9월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "숙제",
+    "rationale": "장애인·비원어민·저숙련자 등 노동시장 약자의 직무 접근성과 역량을 높이는 AI의 지원 효과"
+  },
+  {
+    "num": 66,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2024년 9월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "숙제",
+    "rationale": "고래 한 마리가 막대한 탄소를 격리하므로 고래 개체 수 복원이 기후 위기 해결책"
+  },
+  {
+    "num": 67,
+    "answer": 2,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2023년 9월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "숙제",
+    "rationale": "문화적 다양성은 생산성·서비스 다양화라는 장점과 분열·갈등이라는 단점의 양면성을 지님"
+  },
+  {
+    "num": 68,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2023년 9월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "숙제",
+    "rationale": "괴베클리 테페 사례처럼 인간이 지은 건축물이 역으로 인간의 삶의 방식(농경 정착)을 바꿈"
+  },
+  {
+    "num": 69,
+    "answer": 2,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2022년 9월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 07",
+    "section": "숙제",
+    "rationale": "소속감(belonging)은 자원 공유·위협 방어·번식 등 인류 진화와 생존에 유리하게 작용함"
+  },
+  {
+    "num": 70,
+    "answer": 5,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2026년 10월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "수업",
+    "rationale": "내부 고발자 보호는 고발자 개인의 행동과 공공의 이익(public good)을 모두 지키는 데 필수"
+  },
+  {
+    "num": 71,
+    "answer": 4,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2026년 10월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "수업",
+    "rationale": "미래에 대한 긍정적 환상은 성급한 성취감을 주어 실제 행동과 노력을 가로막는 장벽이 됨"
+  },
+  {
+    "num": 72,
+    "answer": 1,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2025년 10월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "수업",
+    "rationale": "로마의 초기 비차별적 개방성과 다문화 수용이 로마 성장과 번영의 토대가 됨"
+  },
+  {
+    "num": 73,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2022년 9월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "안전지대만 고집하지 않고 용기 있게 미지의 길을 선택할 때 더 큰 기회와 성공이 따름"
+  },
+  {
+    "num": 74,
+    "answer": 1,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2025년 10월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "설계된 것은 아니지만 물리 법칙과 상수의 우연한 정밀함이 생명 진화를 가능케 함"
+  },
+  {
+    "num": 75,
+    "answer": 5,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2024년 10월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "신뢰할 수 있는 정량 데이터를 얻으려면 추상적 질문 대신 구체적 응답을 유도하는 질문이 중요"
+  },
+  {
+    "num": 76,
+    "answer": 3,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2024년 10월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "특이점 이후 AI와 인간 의식은 상호작용하며 함께 공진화(co-evolution)하는 파트너 관계"
+  },
+  {
+    "num": 77,
+    "answer": 4,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2023년 11월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "구강 건강이 나쁘면 미생물이 혈류로 퍼져 전신 질환을 유발하므로 구강 건강의 중요성이 큼"
+  },
+  {
+    "num": 78,
+    "answer": 2,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2023년 11월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "지루함(boredom)은 변화 없는 자극 반응을 낮춰 새로운 변화(위협)를 더 잘 포착하는 신경 기제"
+  },
+  {
+    "num": 79,
+    "answer": 5,
+    "points": 1,
+    "type": "주제 추론",
+    "source": "2022년 11월 고1 학평 23번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "빙하 해빙과 해수면 상승이 지구 적도 부근을 부풀려 자전을 늦추고 하루 길이를 바꿈"
+  },
+  {
+    "num": 80,
+    "answer": 4,
+    "points": 1,
+    "type": "제목 추론",
+    "source": "2022년 11월 고1 학평 24번",
+    "unit": "UNIT 02",
+    "day": "DAY 08",
+    "section": "숙제",
+    "rationale": "자신이 옳다고 단정하면 타인의 관점과 새로운 기회·창의적 가능성을 닫아 버리게 됨"
+  }
+];
+
+export const OMR_EXAM_SETS: OmrExamSet[] = [
+  {
+    key: "mt-g2-mini-01",
+    shortTitle: "마더텅 고2 미니모고 1회",
+    title: "[심학2] 마더텅 고2 미니모고 1회차",
+    subtitle: "2027 마더텅 20분 미니모의고사 고2 영어 · 12문항 (28점 만점)",
+    targetClasses: ["심학2"],
+    defaultClass: "심학2",
+    supportsDayFilter: false,
+    questions: MT_G2_MINI_01_QUESTIONS,
+  },
+  {
+    key: "antifreeze-vol1",
+    shortTitle: "ANTIFREEZE! VOL. 1",
+    title: "[심학1·교하1] ANTIFREEZE! VOL. 1",
+    subtitle: "고1 학평 기출 독해 80문항 · DAY 01~08 범위 선택 지원",
+    targetClasses: ["심학1", "교하1"],
+    defaultClass: "심학1",
+    supportsDayFilter: true,
+    dayOptions: ["DAY 01", "DAY 02", "DAY 03", "DAY 04", "DAY 05", "DAY 06", "DAY 07", "DAY 08"],
+    questions: ANTIFREEZE_VOL1_QUESTIONS,
+  },
+];
+
+export function getOmrExamSet(key?: string | null): OmrExamSet | undefined {
+  if (!key) return undefined;
+  return OMR_EXAM_SETS.find((s) => s.key === key);
+}
+
+export function getFilteredOmrQuestions(
+  examSet: OmrExamSet,
+  selectedDays?: string[]
+): OmrQuestion[] {
+  if (!examSet.supportsDayFilter || !selectedDays || selectedDays.length === 0) {
+    return examSet.questions;
+  }
+  const daySet = new Set(selectedDays);
+  const filtered = examSet.questions.filter((q) => q.day && daySet.has(q.day));
+  return filtered.length > 0 ? filtered : examSet.questions;
+}
+
+export function formatScopeLabel(examSet: OmrExamSet, selectedDays?: string[]): string {
+  if (!examSet.supportsDayFilter || !selectedDays || selectedDays.length === 0) {
+    return "전체";
+  }
+  const validDays = (examSet.dayOptions || []).filter((d) => selectedDays.includes(d));
+  if (validDays.length === 0 || validDays.length === (examSet.dayOptions?.length || 0)) {
+    return "전체";
+  }
+  return validDays.join(" · ");
+}
+
+export function gradeOmrSubmission(
+  examSet: OmrExamSet,
+  rawAnswers: Record<string, number | string>,
+  selectedDays?: string[]
+) {
+  const targetQuestions = getFilteredOmrQuestions(examSet, selectedDays);
+  const normalizedAnswers: Record<string, number> = {};
+  const questionResults: OmrQuestionResult[] = [];
+  const wrongNumbers: number[] = [];
+
+  let answeredCount = 0;
+  let correctCount = 0;
+  let score = 0;
+  let maxScore = 0;
+
+  for (const q of targetQuestions) {
+    maxScore += q.points;
+    const raw = rawAnswers[String(q.num)];
+    const parsed = typeof raw === "number" ? raw : Number(raw);
+    const validAnswer = Number.isInteger(parsed) && parsed >= 1 && parsed <= 5 ? parsed : null;
+    if (validAnswer !== null) {
+      normalizedAnswers[String(q.num)] = validAnswer;
+      answeredCount += 1;
+    }
+    const isCorrect = validAnswer === q.answer;
+    if (isCorrect) {
+      correctCount += 1;
+      score += q.points;
+    } else {
+      wrongNumbers.push(q.num);
+    }
+    questionResults.push({
+      num: q.num,
+      studentAnswer: validAnswer,
+      correctAnswer: q.answer,
+      isCorrect,
+      points: q.points,
+      type: q.type,
+      source: q.source,
+      day: q.day,
+      section: q.section,
+    });
+  }
+
+  const totalQuestions = targetQuestions.length;
+  const wrongCount = totalQuestions - correctCount;
+  const percentage =
+    totalQuestions > 0 ? Number(((correctCount / totalQuestions) * 100).toFixed(1)) : 0;
+
+  return {
+    scopeLabel: formatScopeLabel(examSet, selectedDays),
+    normalizedAnswers,
+    questionResults,
+    totalQuestions,
+    answeredCount,
+    correctCount,
+    wrongCount,
+    score,
+    maxScore,
+    percentage,
+    wrongNumbers,
+  };
+}
