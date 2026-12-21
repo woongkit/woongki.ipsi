@@ -370,6 +370,11 @@ export default function AdminClinicHubPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Link href="/admin/vocab-check">
+              <Button variant="outline" size="sm" className="text-xs border-[#111113] text-[#111113] font-bold">
+                단어 오답 QR
+              </Button>
+            </Link>
             <Link href="/admin/attendance">
               <Button variant="outline" size="sm" className="text-xs">
                 ← 출결

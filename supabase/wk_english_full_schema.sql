@@ -334,3 +334,40 @@ CREATE INDEX IF NOT EXISTS idx_omr_submissions_class_name
   ON public.omr_submissions (class_name);
 
 ALTER TABLE public.omr_submissions ENABLE ROW LEVEL SECURITY;
+
+-- ============================================================
+-- No-Login QR Vocab Wrong-Number Check (vocab_check_*)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS public.vocab_check_sessions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  class_name text NOT NULL DEFAULT '전체',
+  test_date date NOT NULL DEFAULT CURRENT_DATE,
+  total_questions integer NOT NULL DEFAULT 50 CHECK (total_questions >= 1 AND total_questions <= 300),
+  pass_score integer NOT NULL DEFAULT 90 CHECK (pass_score >= 0 AND pass_score <= 100),
+  word_map jsonb NOT NULL DEFAULT '{}'::jsonb,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.vocab_check_submissions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id uuid NOT NULL REFERENCES public.vocab_check_sessions(id) ON DELETE CASCADE,
+  class_name text NOT NULL,
+  student_name text NOT NULL,
+  wrong_numbers integer[] NOT NULL DEFAULT '{}',
+  wrong_count integer NOT NULL DEFAULT 0,
+  total_questions integer NOT NULL DEFAULT 50,
+  score integer NOT NULL DEFAULT 100,
+  passed boolean NOT NULL DEFAULT true,
+  submitted_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vocab_check_sessions_active
+  ON public.vocab_check_sessions (is_active, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_vocab_check_submissions_session
+  ON public.vocab_check_submissions (session_id, submitted_at DESC);
+
+ALTER TABLE public.vocab_check_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vocab_check_submissions ENABLE ROW LEVEL SECURITY;
