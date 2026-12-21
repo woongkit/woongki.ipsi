@@ -867,15 +867,15 @@ export function buildAutoWeeklyFeedback(params: {
   if (parsedMemo.homeworkNotes.length > 0) {
     attParts.push(parsedMemo.homeworkNotes.map(polishKoreanSentence).join(" "));
   } else if (rec.homework_status === "none") {
-    attParts.push(`금일은 별도 사전 과제 없이 현장 수업과 실전 점검에 집중했습니다.`);
+    attParts.push(`금일은 이전 수업 과제가 별도로 없어 현장 수업과 실전 점검에 집중했습니다.`);
   } else if (rec.homework_status === "done") {
     if (homeworkStreak >= 3) {
       attParts.push(
         pickVariant(
           [
-            `과제 역시 최근 ${homeworkStreak}회 연속 빠짐없이 완성해 오며 탄탄한 자기주도 습관을 보여주고 있습니다.`,
-            `주간 과제도 ${homeworkStreak}회 연속 성실히 마무리해 와서 수업 내용 흡수 속도가 한층 빨라졌습니다.`,
-            `벌써 ${homeworkStreak}회 연속 과제를 완벽히 수행해 오고 있어 수업과 복습의 선순환이 잘 잡혀 있습니다.`,
+            `이전 수업 과제 역시 최근 ${homeworkStreak}회 연속 빠짐없이 완성해 오며 탄탄한 자기주도 습관을 보여주고 있습니다.`,
+            `이전 수업 과제도 ${homeworkStreak}회 연속 성실히 마무리해 와서 수업 내용 흡수 속도가 한층 빨라졌습니다.`,
+            `벌써 ${homeworkStreak}회 연속 이전 수업 과제를 완벽히 수행해 오고 있어 수업과 복습의 선순환이 잘 잡혀 있습니다.`,
           ],
           seed,
           2
@@ -885,9 +885,9 @@ export function buildAutoWeeklyFeedback(params: {
       attParts.push(
         pickVariant(
           [
-            `주간 과제도 지난번과 마찬가지로 빈틈없이 완료해 와서 복습 효과가 잘 이어졌습니다.`,
-            `지난 시간에 이어 금일 역시 과제를 깔끔하게 해 온 점이 아주 좋았습니다.`,
-            `과제 수행도 지난 회차에 이어 성실하게 완료하며 좋은 흐름을 지키고 있습니다.`,
+            `이전 수업 과제도 지난번과 마찬가지로 빈틈없이 완료해 와서 복습 효과가 잘 이어졌습니다.`,
+            `지난 시간에 이어 금일 역시 이전 수업 과제를 깔끔하게 해 온 점이 아주 좋았습니다.`,
+            `이전 수업 과제 수행도 지난 회차에 이어 성실하게 완료하며 좋은 흐름을 지키고 있습니다.`,
           ],
           seed,
           2
@@ -897,8 +897,8 @@ export function buildAutoWeeklyFeedback(params: {
       attParts.push(
         pickVariant(
           [
-            `특히 지난 시간 다소 아쉬웠던 주간 과제가 금일은 100% 완료로 뚜렷하게 개선되었습니다.`,
-            `직전 회차 대비 과제 완성도가 확실히 좋아져 이번 주는 전 범위를 깔끔하게 마무리해 왔습니다.`,
+            `특히 지난 시간 다소 아쉬웠던 이전 수업 과제가 금일은 100% 완료로 뚜렷하게 개선되었습니다.`,
+            `직전 회차 대비 이전 수업 과제 완성도가 확실히 좋아져 이번 회차는 전 범위를 깔끔하게 마무리해 왔습니다.`,
           ],
           seed,
           2
@@ -908,8 +908,8 @@ export function buildAutoWeeklyFeedback(params: {
       attParts.push(
         pickVariant(
           [
-            `주간 과제는 성실히 완료해 와서 수업 준비가 잘 되어 있었습니다.`,
-            `부여된 주간 과제를 꼼꼼하게 수행해 와서 현장 점검이 매끄럽게 진행되었습니다.`,
+            `이전 수업 과제는 성실히 완료해 와서 수업 준비가 잘 되어 있었습니다.`,
+            `부여된 이전 수업 과제를 꼼꼼하게 수행해 와서 현장 점검이 매끄럽게 진행되었습니다.`,
           ],
           seed,
           2
@@ -919,14 +919,14 @@ export function buildAutoWeeklyFeedback(params: {
   } else if (rec.homework_status === "partial") {
     attParts.push(
       homeworkWeakStreak >= 2
-        ? `주간 과제가 최근 ${homeworkWeakStreak}회 연속 일부 미흡한 상태여서, 가정 내 과제 분량 배분과 풀이 습관을 함께 잡아주고 있습니다.`
-        : `주간 과제는 일부 미흡한 문항이 있어 현장에서 부족한 부분을 바로 보완 점검했습니다.`
+        ? `이전 수업 과제가 최근 ${homeworkWeakStreak}회 연속 일부 미흡한 상태여서, 가정 내 과제 분량 배분과 풀이 습관을 함께 잡아주고 있습니다.`
+        : `이전 수업 과제는 일부 미흡한 문항이 있어 현장에서 부족한 부분을 바로 보완 점검했습니다.`
     );
   } else {
     attParts.push(
       homeworkWeakStreak >= 2
-        ? `주간 과제 미수행이 이어지고 있어 추가 보충 시간을 통해 반드시 밀린 분량을 끝내고 귀가하도록 관리하고 있습니다.`
-        : `주간 과제가 미제출 상태여서 추가 보충을 통해 누락 없이 마무리하도록 지도했습니다.`
+        ? `이전 수업 과제 미수행이 이어지고 있어 추가 보충 시간을 통해 반드시 밀린 분량을 끝내고 귀가하도록 관리하고 있습니다.`
+        : `이전 수업 과제가 미제출 상태여서 추가 보충을 통해 누락 없이 마무리하도록 지도했습니다.`
     );
   }
 
@@ -1314,7 +1314,7 @@ export function buildAutoWeeklyFeedback(params: {
     `■ ${dateDisplay} 학습 현황 (${className})`,
     `• 출결: ${ATTENDANCE_META[rec.attendance].label} (${mNum}월 누적 ${mStats.attended}회 출석${attendanceStreak >= 2 ? ` · ${attendanceStreak}연속` : ""})`,
     `• 단어: ${vocabLine}`,
-    `• 과제: ${hwLabel} / 클리닉: ${clinicLabel}`,
+    `• 이전 수업 과제: ${hwLabel} / 클리닉: ${clinicLabel}`,
     ...omrLines,
     ``,
     `■ 담당 강사 클리닉 피드백`,

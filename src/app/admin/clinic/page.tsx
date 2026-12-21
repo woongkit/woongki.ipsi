@@ -797,7 +797,7 @@ export default function AdminClinicHubPage() {
                           >
                             {(["done", "partial", "missing", "none"] as HomeworkStatus[]).map((hw) => (
                               <option key={hw} value={hw}>
-                                과제 · {HOMEWORK_META[hw].label}
+                                이전 수업 과제 · {HOMEWORK_META[hw].label}
                               </option>
                             ))}
                           </select>

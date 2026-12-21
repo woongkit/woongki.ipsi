@@ -332,14 +332,10 @@ export default async function ParentMobileReportPage({
           </div>
 
           <div className="p-4 border-r border-[#E9EBEF]">
-            <p className="text-[11px] font-bold text-[#71717A]">과제 · 클리닉</p>
+            <p className="text-[11px] font-bold text-[#71717A]">이전 수업 과제 · 클리닉</p>
             <p className="text-[19px] font-black text-[#111113] mt-1">
               {latestRec
-                ? `${
-                    latestRec.homework_status === "none"
-                      ? "과제 없음"
-                      : HOMEWORK_META[latestRec.homework_status].label
-                  } · ${formatClinicGradeLabel(latestRec.clinic_grade)}`
+                ? `${HOMEWORK_META[latestRec.homework_status].label} · ${formatClinicGradeLabel(latestRec.clinic_grade)}`
                 : "-"}
             </p>
             <p className="text-[11px] text-[#52525B] mt-0.5">
@@ -790,7 +786,7 @@ export default async function ParentMobileReportPage({
                                 : "bg-[#F4F4F5] text-[#3F3F46]"
                             }`}
                           >
-                            과제 {HOMEWORK_META[rec.homework_status].label}
+                            이전 수업 과제 {HOMEWORK_META[rec.homework_status].label}
                           </span>
                           <span
                             className={`px-1.5 py-0.5 ${
