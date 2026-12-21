@@ -24,8 +24,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "WOONGKEY ENGLISH · 학부모 학습 리포트",
-  description: "입시는이쌤 고등부 영어 김웅기T · 로그인 없이 확인하는 주간·누적 학습 리포트",
+  title: "입시는이쌤 · 김웅기 영어 학부모 학습 리포트",
+  description: "입시는이쌤 고등부 김웅기 영어 · 로그인 없이 확인하는 일자별·누적 학습 리포트",
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -246,14 +246,14 @@ export default async function ParentMobileReportPage({
           <div className="flex items-center justify-between gap-2 mb-5">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center justify-center bg-white text-[#111113] text-[11px] font-black tracking-wider px-2 py-0.5">
-                WK
+                입시는이쌤
               </span>
-              <span className="text-[12px] font-bold tracking-[0.14em] text-white/90">
-                WOONGKEY ENGLISH
+              <span className="text-[13px] font-extrabold tracking-tight text-white/95">
+                김웅기 영어
               </span>
             </div>
             <span className="text-[11px] font-semibold text-white/65 tabular-nums">
-              {latestRec ? `기준일 ${latestRec.record_date}` : "실시간 연동"}
+              {latestRec ? formatKoreanShortDate(latestRec.record_date) : "실시간 연동"}
             </span>
           </div>
 
@@ -387,7 +387,7 @@ export default async function ParentMobileReportPage({
                 01. 담당 강사 클리닉 피드백
               </h2>
               <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
-                {latestRec ? latestRec.record_date : latestWeekLabel}
+                {latestRec ? formatKoreanShortDate(latestRec.record_date) : latestWeekLabel}
               </span>
             </div>
 
@@ -759,10 +759,7 @@ export default async function ParentMobileReportPage({
                       <div className="flex items-center justify-between gap-2 tabular-nums">
                         <div className="flex items-center gap-2">
                           <span className="text-[13px] font-black text-[#111113]">
-                            {rec.record_date.slice(5).replace("-", "/")}
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#71717A]">
-                            {rec.week_label}
+                            {formatKoreanShortDate(rec.record_date)}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 text-[11px] font-bold flex-wrap justify-end">
@@ -850,7 +847,7 @@ export default async function ParentMobileReportPage({
         {/* Footer */}
         <footer className="bg-[#111113] text-white/70 px-5 py-5 text-[11.5px] space-y-1">
           <p className="font-bold text-white">
-            입시는이쌤 고등부 영어 · WOONGKEY ENGLISH 김웅기T
+            입시는이쌤 고등부 영어 · 김웅기 영어
           </p>
           <p>
             궁금하신 점이나 상담 요청은 언제든 선생님 번호로 편하게 회신해 주세요.

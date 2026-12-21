@@ -27,6 +27,8 @@ export interface DailyRecord {
   feedback_attitude?: string | null;
   feedback_diagnosis?: string | null;
   feedback_prescription?: string | null;
+  feedback_sent?: boolean;
+  feedback_sent_at?: string | null;
   updated_at?: string;
 }
 
@@ -716,6 +718,7 @@ export function buildAutoWeeklyFeedback(params: {
   const prev = prevRecords[prevRecords.length - 1] || null;
   const vocabSkipped = isVocabNotTaken(rec);
   const parsedMemo = parseClinicMemo(rec.memo);
+  const dateDisplay = formatKoreanShortDate(rec.record_date) || weekLabel;
   const retestDateStr = formatKoreanShortDate(rec.retest_date);
   const makeupDateStr = formatKoreanShortDate(rec.makeup_date);
   const isRetestPending = !vocabSkipped && rec.attendance !== "absent" && rec.vocab_score < 90 && !rec.retest_completed;
@@ -802,7 +805,7 @@ export function buildAutoWeeklyFeedback(params: {
         pickVariant(
           [
             `금일도 지난 시간에 이어 지각 없이 정상 출석하며 최근 ${attendanceStreak}회 연속 안정적인 학습 리듬을 이어가고 있습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
-            `최근 ${attendanceStreak}회 연속 빠짐없이 정시에 등원 중이며, ${weekLabel} 수업 역시 흐트러짐 없이 성실히 참여했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `최근 ${attendanceStreak}회 연속 빠짐없이 정시에 등원 중이며, ${dateDisplay} 수업 역시 흐트러짐 없이 성실히 참여했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
             `${studentName} 학생은 금일도 변함없이 정상 출석하여 최근 ${attendanceStreak}회 연속 깔끔한 출결 흐름을 유지하고 있습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
           ],
           seed,
@@ -815,7 +818,7 @@ export function buildAutoWeeklyFeedback(params: {
           [
             `금일도 지난번과 마찬가지로 정시에 정상 출석하여 집중력 있게 수업에 임했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
             `지난 수업에 이어 오늘도 지각 없이 정상 등원하며 좋은 페이스를 이어가고 있습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
-            `${weekLabel} 정규 수업 역시 지난 시간과 동일하게 정상 출석하여 안정된 태도로 수업을 소화했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `${dateDisplay} 정규 수업 역시 지난 시간과 동일하게 정상 출석하여 안정된 태도로 수업을 소화했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
           ],
           seed,
           1
@@ -836,9 +839,9 @@ export function buildAutoWeeklyFeedback(params: {
       attParts.push(
         pickVariant(
           [
-            `${studentName} 학생은 ${weekLabel} 정규 수업에 정시 출석하여 차분하게 수업에 참여했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
-            `${weekLabel} 수업에 정상 등원해 전반적으로 집중도 높은 학습 태도를 보여주었습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
-            `금일 ${weekLabel} 정규 수업에 정상 출석하며 기분 좋게 학습 일정을 소화했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `${studentName} 학생은 ${dateDisplay} 정규 수업에 정시 출석하여 차분하게 수업에 참여했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `${dateDisplay} 수업에 정상 등원해 전반적으로 집중도 높은 학습 태도를 보여주었습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `금일 ${dateDisplay} 정규 수업에 정상 출석하며 기분 좋게 학습 일정을 소화했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
           ],
           seed,
           1
@@ -849,15 +852,15 @@ export function buildAutoWeeklyFeedback(params: {
     attParts.push(
       prev?.attendance === "late"
         ? `지난 회차에 이어 금일도 다소 늦게 등원하였으나(${mNum}월 누적 ${mStats.attended}회 출석), 입실 후에는 빠르게 수업에 합류하도록 챙겼습니다.`
-        : `${studentName} 학생은 ${weekLabel} 수업에 다소 지각 등원하였으나(${mNum}월 누적 ${mStats.attended}회 출석), 도착 후 누락된 앞부분은 현장에서 보완 안내했습니다.`
+        : `${studentName} 학생은 ${dateDisplay} 수업에 다소 지각 등원하였으나(${mNum}월 누적 ${mStats.attended}회 출석), 도착 후 누락된 앞부분은 현장에서 보완 안내했습니다.`
     );
   } else if (rec.attendance === "early_leave") {
     attParts.push(
-      `${studentName} 학생은 ${weekLabel} 수업 중 조퇴하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 후반부 진도는 복습 영상으로 빈틈없이 보완하도록 안내했습니다.`
+      `${studentName} 학생은 ${dateDisplay} 수업 중 조퇴하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 후반부 진도는 복습 영상으로 빈틈없이 보완하도록 안내했습니다.`
     );
   } else {
     attParts.push(
-      `${studentName} 학생은 ${weekLabel} 정규 수업에 결석하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 결석분 복습 영상 시청 및 보충 일정을 별도로 챙기고 있습니다.`
+      `${studentName} 학생은 ${dateDisplay} 정규 수업에 결석하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 결석분 복습 영상 시청 및 보충 일정을 별도로 챙기고 있습니다.`
     );
   }
 
@@ -1022,7 +1025,7 @@ export function buildAutoWeeklyFeedback(params: {
                   retestDateStr
                     ? `${retestDateStr} 재시험을 진행하며`
                     : `재시험 대상이며`
-                }, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
+                }, 암기 방식과 누적 복습 습관을 함께 교정할 예정입니다.`
               : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 ${retestSchedulePhrase}`
           );
         }
@@ -1240,9 +1243,9 @@ export function buildAutoWeeklyFeedback(params: {
     prescParts.push(
       pickVariant(
         [
-          `가정에서는 매일 15분씩 단어장 당일 범위 회독 여부만 가볍게 챙겨주시면 큰 도움이 됩니다.`,
+          `가정에서는 매일 15분씩 단어장 당일 범위 암기 여부만 가볍게 챙겨주시면 큰 도움이 됩니다.`,
           `가정에서는 등원 전날 단어 누적 복습과 과제 마무리 여부만 한 번씩 확인해 주시면 감사하겠습니다.`,
-          `집에서도 하루 15분 정도 단어장 소리 내어 회독하는 습관만 응원해 주시면 실력 상승 속도가 훨씬 빨라집니다.`,
+          `가정에서도 등원 전까지 배운 어휘와 오답 노트를 가볍게 복습할 수 있도록 응원해 주시면 실력 향상에 큰 힘이 됩니다.`,
         ],
         seed,
         6
@@ -1306,9 +1309,9 @@ export function buildAutoWeeklyFeedback(params: {
       : `${formatClinicGradeLabel(rec.clinic_grade)} (${CLINIC_GRADE_META[rec.clinic_grade].desc})`;
 
   const lines = [
-    `[입시는이쌤 · WOONGKEY ENGLISH] ${studentName} 학생 ${weekLabel} 클리닉 피드백`,
+    `[입시는이쌤 · 김웅기 영어] ${studentName} 학생 ${dateDisplay} 클리닉 피드백`,
     ``,
-    `■ ${weekLabel} 학습 현황 (${className})`,
+    `■ ${dateDisplay} 학습 현황 (${className})`,
     `• 출결: ${ATTENDANCE_META[rec.attendance].label} (${mNum}월 누적 ${mStats.attended}회 출석${attendanceStreak >= 2 ? ` · ${attendanceStreak}연속` : ""})`,
     `• 단어: ${vocabLine}`,
     `• 과제: ${hwLabel} / 클리닉: ${clinicLabel}`,
@@ -1321,7 +1324,7 @@ export function buildAutoWeeklyFeedback(params: {
     `2. 단어 · 클리닉 정밀 진단`,
     diagnosis,
     ``,
-    `3. 다음 주 처방 & 가정 협조`,
+    `3. 다음 회차 처방 & 가정 협조`,
     prescription,
   ];
 

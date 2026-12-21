@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
     feedback_attitude,
     feedback_diagnosis,
     feedback_prescription,
+    feedback_sent,
   } = body;
 
   if (!student_id || !record_date || !week_label) {
@@ -129,6 +130,15 @@ export async function POST(req: NextRequest) {
         : null
       : existing?.feedback_prescription ?? null;
 
+  const finalFbSent =
+    feedback_sent !== undefined ? Boolean(feedback_sent) : existing?.feedback_sent ?? false;
+  const finalFbSentAt =
+    feedback_sent !== undefined
+      ? feedback_sent
+        ? new Date().toISOString()
+        : null
+      : existing?.feedback_sent_at ?? null;
+
   const payload = {
     student_id,
     class_name: class_name || existing?.class_name || "심학1",
@@ -153,6 +163,8 @@ export async function POST(req: NextRequest) {
     feedback_attitude: finalFbAttitude,
     feedback_diagnosis: finalFbDiagnosis,
     feedback_prescription: finalFbPrescription,
+    feedback_sent: finalFbSent,
+    feedback_sent_at: finalFbSentAt,
     updated_at: new Date().toISOString(),
   };
 

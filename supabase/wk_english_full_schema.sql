@@ -203,6 +203,8 @@ CREATE TABLE IF NOT EXISTS public.daily_records (
   feedback_attitude TEXT,
   feedback_diagnosis TEXT,
   feedback_prescription TEXT,
+  feedback_sent BOOLEAN NOT NULL DEFAULT false,
+  feedback_sent_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ DEFAULT now(),
   UNIQUE(student_id, record_date)
 );

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { ArrowLeft, Calendar, Check, ClipboardCheck, Copy, ExternalLink, Link2, Pencil, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Calendar, Check, ChevronRight, ClipboardCheck, Copy, ExternalLink, Link2, MessageSquare, Pencil, Plus, RefreshCw, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,10 +16,13 @@ import {
 } from "@/lib/classes";
 import {
   buildAutoWeeklyFeedback,
+  buildSmsUrl,
   CLINIC_GRADE_META,
   ClinicGrade,
   DailyRecord,
+  formatKoreanPhone,
   formatKoreanShortDate,
+  getSmsByteLength,
   HOMEWORK_META,
   HomeworkStatus,
   isVocabNotTaken,
@@ -102,6 +105,13 @@ export default function AdminClinicHubPage() {
   const [retestDrafts, setRetestDrafts] = useState<Record<string, RetestDraft>>({});
   const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, FeedbackEditDraft>>({});
   const [editingFeedbackId, setEditingFeedbackId] = useState<string | null>(null);
+  const [smsModal, setSmsModal] = useState<{
+    studentId: string;
+    rec: DailyRecord;
+    phone: string;
+    body: string;
+  } | null>(null);
+  const [smsSending, setSmsSending] = useState(false);
   const [retestOnlyPending, setRetestOnlyPending] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [variantOffsets, setVariantOffsets] = useState<Record<string, number>>({});
@@ -482,6 +492,142 @@ export default function AdminClinicHubPage() {
     } finally {
       setSavingId(null);
     }
+  }
+
+  async function toggleFeedbackSent(rec: DailyRecord, studentName: string, nextSent: boolean) {
+    setSavingId(`sent-${rec.id}`);
+    try {
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_id: rec.student_id,
+          class_name: rec.class_name,
+          record_date: rec.record_date,
+          week_label: rec.week_label,
+          feedback_sent: nextSent,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "전송 상태 변경 실패");
+        return;
+      }
+      setRecords((prev) => prev.map((r) => (r.id === json.record.id ? json.record : r)));
+      if (smsModal && smsModal.rec.id === json.record.id) {
+        setSmsModal((prev) => (prev ? { ...prev, rec: json.record } : null));
+      }
+      toast.success(
+        nextSent ? `${studentName} 피드백 전송 완료 표시됨` : `${studentName} 미전송 상태로 변경됨`
+      );
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  function buildStudentFeedbackBundle(stu: WkStudentRow) {
+    const cls = normalizeClassName(stu.class_name);
+    const stuRecs = records.filter((r) => r.student_id === stu.id);
+    const omrInfo = buildStudentOmrAnalytics({
+      studentName: stu.name,
+      className: cls,
+      allSubmissions: omrSubmissions,
+    });
+    const vOffset = variantOffsets[stu.id] || 0;
+    const reportPath = `/r/${stu.id}`;
+    const reportUrl = origin ? `${origin}${reportPath}` : reportPath;
+    const fb = buildAutoWeeklyFeedback({
+      studentName: stu.name,
+      className: cls,
+      weekLabel,
+      records: stuRecs,
+      targetDate: recordDate,
+      variantOffset: vOffset,
+      reportUrl,
+      omrSummary: omrInfo.latest,
+    });
+    return { cls, omrInfo, vOffset, reportPath, reportUrl, fb };
+  }
+
+  function openFeedbackSmsModal(stu: WkStudentRow) {
+    const { fb } = buildStudentFeedbackBundle(stu);
+    if (!fb.latest || !fb.fullKakaoText) {
+      toast.error(`${stu.name} 학생의 ${formatKoreanShortDate(recordDate) || recordDate} 출결·클리닉 기록이 먼저 필요합니다.`);
+      return;
+    }
+    setSmsModal({
+      studentId: stu.id,
+      rec: fb.latest,
+      phone: formatKoreanPhone(stu.parent_phone),
+      body: fb.fullKakaoText,
+    });
+  }
+
+  async function persistParentPhoneIfChanged(stu: WkStudentRow, rawPhone: string): Promise<string> {
+    const formatted = formatKoreanPhone(rawPhone);
+    const current = formatKoreanPhone(stu.parent_phone);
+    if (formatted && formatted !== current) {
+      const res = await fetch(`/api/admin/students/${stu.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent_phone: formatted }),
+      });
+      if (res.ok) {
+        setStudents((prev) =>
+          prev.map((s) => (s.id === stu.id ? { ...s, parent_phone: formatted } : s))
+        );
+      }
+    }
+    return formatted;
+  }
+
+  async function handleLaunchFeedbackSms() {
+    if (!smsModal) return;
+    const stu = students.find((s) => s.id === smsModal.studentId);
+    if (!stu) return;
+    const digits = smsModal.phone.replace(/\D/g, "");
+    if (digits.length < 10) {
+      toast.error("학부모님 휴대폰 번호를 정확히 입력해 주세요.");
+      return;
+    }
+    setSmsSending(true);
+    try {
+      const formatted = await persistParentPhoneIfChanged(stu, smsModal.phone);
+      const smsUrl = buildSmsUrl(formatted, smsModal.body);
+      window.location.href = smsUrl;
+      await toggleFeedbackSent(smsModal.rec, stu.name, true);
+    } finally {
+      setSmsSending(false);
+    }
+  }
+
+  async function handleCopyFromSmsModal(markSent: boolean) {
+    if (!smsModal) return;
+    const stu = students.find((s) => s.id === smsModal.studentId);
+    if (!stu) return;
+    await navigator.clipboard.writeText(smsModal.body);
+    if (markSent) {
+      await persistParentPhoneIfChanged(stu, smsModal.phone);
+      await toggleFeedbackSent(smsModal.rec, stu.name, true);
+    } else {
+      toast.success(`${stu.name} 피드백 문구가 복사되었습니다.`);
+    }
+  }
+
+  function jumpToNextUnsentFromModal() {
+    if (!smsModal) return;
+    const bundles = filteredStudents
+      .map((s) => ({ stu: s, ...buildStudentFeedbackBundle(s) }))
+      .filter((b) => Boolean(b.fb.latest && b.fb.fullKakaoText));
+    const curIdx = bundles.findIndex((b) => b.stu.id === smsModal.studentId);
+    const ordered = curIdx >= 0 ? [...bundles.slice(curIdx + 1), ...bundles.slice(0, curIdx)] : bundles;
+    const nextUnsent = ordered.find((b) => !b.fb.latest?.feedback_sent);
+    if (!nextUnsent) {
+      toast.success("현재 필터의 모든 학생 피드백 전송이 완료되었습니다!");
+      setSmsModal(null);
+      return;
+    }
+    openFeedbackSmsModal(nextUnsent.stu);
   }
 
   return (
@@ -1061,48 +1207,53 @@ export default function AdminClinicHubPage() {
             </Card>
           </div>
         ) : (
-          /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (12/21~ BASELINE + OMR AVG + WRONG TYPES + TREND) ===== */
+          /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (12/21~ BASELINE + OMR AVG + WRONG TYPES + TREND + SMS COMPOSER) ===== */
+          (() => {
+            const feedbackBundles = filteredStudents.map((stu) => ({
+              stu,
+              ...buildStudentFeedbackBundle(stu),
+            }));
+            const readyBundles = feedbackBundles.filter((b) => Boolean(b.fb.latest && b.fb.fullKakaoText));
+            const sentCount = readyBundles.filter((b) => b.fb.latest?.feedback_sent).length;
+            const unsentBundles = readyBundles.filter((b) => !b.fb.latest?.feedback_sent);
+
+            return (
           <div className="space-y-4">
             <div className="bg-[#FAFAFB] border border-[#E4E4E7] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#3F3F46]">
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Sparkles className="w-4 h-4 text-[#111113] shrink-0" />
                 <span>
-                  <strong>12/21(월) 정규 회차부터 누적 시작</strong> · 미니모고 점수·반 평균·틀린 유형·회차별 성적 추이가 피드백과 학부모 리포트에 자동 연동됩니다.
+                  <strong>[입시는이쌤 · 김웅기 영어] {formatKoreanShortDate(recordDate) || recordDate} 피드백</strong> · 전송 완료{" "}
+                  <strong className="text-[#111113]">
+                    {sentCount}/{readyBundles.length}명
+                  </strong>
                 </span>
               </div>
-              <a
-                href="/r/demo"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111113] text-white text-[11.5px] font-bold hover:opacity-85 shrink-0"
-              >
-                <ExternalLink className="w-3 h-3" />
-                학부모 비로그인 화면 샘플 보기
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                {unsentBundles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openFeedbackSmsModal(unsentBundles[0].stu)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#166534] hover:bg-[#14532D] text-white text-[11.5px] font-bold rounded-lg cursor-pointer shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    미전송 순차 문자 발송 ({unsentBundles.length}명)
+                  </button>
+                )}
+                <a
+                  href="/r/demo"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111113] text-white text-[11.5px] font-bold rounded-lg hover:opacity-85 shrink-0"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  학부모 화면 샘플
+                </a>
+              </div>
             </div>
 
             <div className="grid gap-4">
-              {filteredStudents.map((stu) => {
-                const cls = normalizeClassName(stu.class_name);
-                const stuRecs = records.filter((r) => r.student_id === stu.id);
-                const omrInfo = buildStudentOmrAnalytics({
-                  studentName: stu.name,
-                  className: cls,
-                  allSubmissions: omrSubmissions,
-                });
-                const vOffset = variantOffsets[stu.id] || 0;
-                const reportPath = `/r/${stu.id}`;
-                const reportUrl = origin ? `${origin}${reportPath}` : reportPath;
-                const fb = buildAutoWeeklyFeedback({
-                  studentName: stu.name,
-                  className: cls,
-                  weekLabel,
-                  records: stuRecs,
-                  targetDate: recordDate,
-                  variantOffset: vOffset,
-                  reportUrl,
-                  omrSummary: omrInfo.latest,
-                });
+              {feedbackBundles.map(({ stu, cls, omrInfo, vOffset, reportPath, reportUrl, fb }) => {
                 const latestOmr = omrInfo.latest;
                 const scoreDiff =
                   latestOmr && latestOmr.classAvgScore !== null
@@ -1133,8 +1284,28 @@ export default function AdminClinicHubPage() {
                             {cls}
                           </span>
                           <span className="text-sm font-black text-slate-900">
-                            {stu.name} · {rec?.record_date || recordDate} 클리닉 피드백
+                            {stu.name} · {formatKoreanShortDate(rec?.record_date || recordDate) || recordDate} 클리닉 피드백
                           </span>
+                          {rec && (
+                            <button
+                              type="button"
+                              disabled={savingId === `sent-${rec.id}`}
+                              onClick={() => toggleFeedbackSent(rec, stu.name, !rec.feedback_sent)}
+                              title="클릭해 전송 완료 상태 전환"
+                              className={`px-2 py-0.5 rounded text-[10.5px] font-bold border transition-colors cursor-pointer ${
+                                rec.feedback_sent
+                                  ? "bg-[#EDF5F1] text-[#166534] border-[#BBF7D0]"
+                                  : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                              }`}
+                            >
+                              {rec.feedback_sent ? "전송 완료 ✓" : "미전송"}
+                            </button>
+                          )}
+                          {stu.parent_phone && (
+                            <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                              {formatKoreanPhone(stu.parent_phone)}
+                            </span>
+                          )}
                           {fb.isCustomEdited && (
                             <span className="px-2 py-0.5 rounded bg-[#111113] text-white text-[10.5px] font-bold">
                               직접 수정됨
@@ -1213,15 +1384,26 @@ export default function AdminClinicHubPage() {
                             링크 복사
                           </Button>
                           <Button
+                            type="button"
                             size="sm"
+                            variant="outline"
                             disabled={!fb.fullKakaoText}
                             onClick={async () => {
                               await navigator.clipboard.writeText(fb.fullKakaoText);
-                              toast.success(`${stu.name} 카톡 클리닉 피드백(리포트 링크 포함) 복사 완료!`);
+                              toast.success(`${stu.name} 카톡 클리닉 피드백 복사 완료!`);
                             }}
-                            className="h-8 bg-slate-900 hover:bg-slate-800 text-white text-xs gap-1.5 rounded-lg"
+                            className="h-8 text-[11.5px] gap-1 border-slate-200"
                           >
-                            <Copy className="w-3.5 h-3.5" /> 카톡 피드백 복사
+                            <Copy className="w-3.5 h-3.5" /> 복사
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={!rec || !fb.fullKakaoText}
+                            onClick={() => openFeedbackSmsModal(stu)}
+                            className="h-8 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold gap-1.5 rounded-lg"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" /> 문자 자동 작성
                           </Button>
                         </div>
                       </div>
@@ -1446,20 +1628,148 @@ export default function AdminClinicHubPage() {
                             <div className="font-bold text-slate-900">2. 단어 · 클리닉 진단</div>
                             <p className="text-slate-600 leading-relaxed whitespace-pre-wrap">{fb.diagnosis}</p>
                           </div>
-                          <div className="bg-slate-50 rounded-xl p-3 space-y-1">
-                            <div className="font-bold text-slate-900">3. 다음 주 처방</div>
-                            <p className="text-slate-600 leading-relaxed whitespace-pre-wrap">{fb.prescription}</p>
-                          </div>
+                        <div className="bg-slate-50 rounded-xl p-3 space-y-1">
+                          <div className="font-bold text-slate-900">3. 다음 회차 처방</div>
+                          <p className="text-slate-600 leading-relaxed whitespace-pre-wrap">{fb.prescription}</p>
                         </div>
-                      )}
+                      </div>
+                    )}
                     </CardContent>
                   </Card>
                 );
               })}
             </div>
           </div>
+            );
+          })()
         )}
       </main>
+
+      {/* Auto SMS Composer Modal */}
+      {smsModal && (() => {
+        const modalStu = students.find((s) => s.id === smsModal.studentId);
+        if (!modalStu) return null;
+        const bytes = getSmsByteLength(smsModal.body);
+        const msgType = bytes > 90 ? "LMS 장문" : "SMS 단문";
+        const modalRec = records.find((r) => r.id === smsModal.rec.id) || smsModal.rec;
+        const remainingUnsent = filteredStudents.filter((s) => {
+          const b = buildStudentFeedbackBundle(s);
+          return Boolean(b.fb.latest && !b.fb.latest.feedback_sent && s.id !== modalStu.id);
+        }).length;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-xl rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+              <div className="bg-[#111113] text-white px-5 py-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-bold text-white/65 tracking-wider uppercase">
+                    AUTO SMS COMPOSER · 김웅기 영어
+                  </p>
+                  <h3 className="text-[16px] font-black mt-0.5 flex items-center gap-2">
+                    <span>
+                      {modalStu.name} 학부모님 문자 자동 작성
+                    </span>
+                    {modalRec.feedback_sent && (
+                      <span className="px-2 py-0.5 bg-[#166534] text-white text-[10.5px] font-bold rounded">
+                        전송 완료 ✓
+                      </span>
+                    )}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSmsModal(null)}
+                  className="p-1.5 text-white/70 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">
+                      학부모님 휴대폰 번호 (수정 시 학생 DB에도 자동 저장)
+                    </label>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {normalizeClassName(modalStu.class_name)} · {formatKoreanShortDate(modalRec.record_date)}
+                    </span>
+                  </div>
+                  <input
+                    type="tel"
+                    value={smsModal.phone}
+                    onChange={(e) =>
+                      setSmsModal((prev) => (prev ? { ...prev, phone: e.target.value } : null))
+                    }
+                    placeholder="010-0000-0000"
+                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 tabular-nums focus:outline-none focus:border-[#111113]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label className="font-bold text-slate-700">
+                      발송 문자 본문 (전송 전 바로 수정 가능)
+                    </label>
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                      {msgType} · {bytes.toLocaleString()} bytes
+                    </span>
+                  </div>
+                  <textarea
+                    rows={13}
+                    value={smsModal.body}
+                    onChange={(e) =>
+                      setSmsModal((prev) => (prev ? { ...prev, body: e.target.value } : null))
+                    }
+                    className="w-full px-3.5 py-3 border border-slate-300 rounded-xl text-[12.5px] text-slate-900 leading-relaxed focus:outline-none focus:border-[#111113] resize-y"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={smsSending}
+                      onClick={handleLaunchFeedbackSms}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-50 text-white text-xs font-black rounded-xl cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {smsSending ? "여는 중..." : "메시지 앱으로 문자 작성 열기"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyFromSmsModal(true)}
+                      className="inline-flex items-center gap-1 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      복사 + 전송 완료
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={jumpToNextUnsentFromModal}
+                    className="inline-flex items-center gap-1 px-3.5 py-2.5 bg-[#EDF5F1] hover:bg-[#DCFCE7] text-[#166534] border border-[#BBF7D0] text-xs font-black rounded-xl cursor-pointer"
+                  >
+                    {remainingUnsent > 0 ? (
+                      <>
+                        다음 미전송 ({remainingUnsent}명)
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </>
+                    ) : (
+                      <>완료 · 닫기</>
+                    )}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-500">
+                  * Mac/아이폰에서는 <strong>메시지 앱</strong>에 수신번호와 전체 본문이 자동 입력된 상태로 열립니다. 전송 버튼만 누르고 <strong>다음 미전송</strong>을 누르면 반 전체를 빠르게 발송할 수 있습니다.
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
