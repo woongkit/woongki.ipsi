@@ -159,6 +159,105 @@ const MT_G2_MINI_01_QUESTIONS: OmrQuestion[] = [
   }
 ];
 
+const MT_G2_MINI_02_QUESTIONS: OmrQuestion[] = [
+  {
+    "num": 1,
+    "answer": 2,
+    "points": 2,
+    "type": "필자의 주장",
+    "source": "2025년 10월 20번",
+    "rationale": "의료 종사자는 환자를 존중하며 직업적인 경계를 유지해야 한다 (treat patients with respect and keep the relationship professional)"
+  },
+  {
+    "num": 2,
+    "answer": 1,
+    "points": 2,
+    "type": "글의 요지",
+    "source": "2025년 3월 22번",
+    "rationale": "약속에 대한 신뢰가 사회 체계를 형성하고 지탱한다 (depend for their origin and stability upon the credibility of commitments)"
+  },
+  {
+    "num": 3,
+    "answer": 2,
+    "points": 3,
+    "type": "글의 제목",
+    "source": "2026년 3월 24번",
+    "rationale": "When Space Enters the Sound's Route to the Ear (방/공간이 소리의 신호 경로 일부가 되어 소리를 바꿈)"
+  },
+  {
+    "num": 4,
+    "answer": 4,
+    "points": 2,
+    "type": "안내문 불일치",
+    "source": "2024년 10월 27번",
+    "rationale": "④ Return your wrist band to receive a souvenir (손목 밴드를 반납해야 기념품 수령)"
+  },
+  {
+    "num": 5,
+    "answer": 5,
+    "points": 2,
+    "type": "어법",
+    "source": "2025년 10월 29번",
+    "rationale": "⑤ give → giving (접속사 없이 절 뒤에 이어지는 분사구문 자리)"
+  },
+  {
+    "num": 6,
+    "answer": 3,
+    "points": 2,
+    "type": "문맥상 어휘",
+    "source": "2026년 6월 30번",
+    "rationale": "③ more → less (기술 초기 구매자들은 추가 성능보다 가격에 덜 민감함)"
+  },
+  {
+    "num": 7,
+    "answer": 5,
+    "points": 3,
+    "type": "빈칸 추론",
+    "source": "2026년 3월 33번",
+    "rationale": "fall within the range of application of moral standards (두 존재 모두 도덕적 기준의 적용 범위 안에 있어야 함)"
+  },
+  {
+    "num": 8,
+    "answer": 4,
+    "points": 2,
+    "type": "글의 순서",
+    "source": "2026학년도 수능 36번",
+    "rationale": "④ (C) 반복 과정의 시계 정의 → (A) 반복 주기 없는 시계 불가능/양초 사례 → (B) 더 긴 규모의 방사성 탄소 연대 측정"
+  },
+  {
+    "num": 9,
+    "answer": 1,
+    "points": 2,
+    "type": "요약문 완성",
+    "source": "2026년 9월 40번",
+    "rationale": "① (A) evident (분명한) · (B) conscious (의식하는)"
+  },
+  {
+    "num": 10,
+    "answer": 5,
+    "points": 2,
+    "type": "장문 순서",
+    "source": "2025년 10월 43번",
+    "rationale": "⑤ (D) 부상에도 Sam을 위해 도전 결심 → (C) 회복 후 3마일 코스 참가·Sam 응원 → (B) 힘겹게 완주 후 Sam이 물 건넴"
+  },
+  {
+    "num": 11,
+    "answer": 4,
+    "points": 2,
+    "type": "지칭 추론",
+    "source": "2025년 10월 44번",
+    "rationale": "④ (d) He = Sam (나머지 a·b·c·e는 모두 Jason)"
+  },
+  {
+    "num": 12,
+    "answer": 4,
+    "points": 2,
+    "type": "내용 불일치",
+    "source": "2025년 10월 45번",
+    "rationale": "④ 의사는 3마일 달리기는 괜찮을 것(would be fine)이라고 말함"
+  }
+];
+
 const ANTIFREEZE_VOL1_QUESTIONS: OmrQuestion[] = [
   {
     "num": 1,
@@ -1052,6 +1151,16 @@ export const OMR_EXAM_SETS: OmrExamSet[] = [
     defaultClass: "심학2",
     supportsDayFilter: false,
     questions: MT_G2_MINI_01_QUESTIONS,
+  },
+  {
+    key: "mt-g2-mini-02",
+    shortTitle: "마더텅 고2 미니모고 2회",
+    title: "[심학2] 마더텅 고2 미니모고 2회차",
+    subtitle: "2027 마더텅 20분 미니모의고사 고2 영어 · 12문항 (26점 만점 · 12/23 과제)",
+    targetClasses: ["심학2"],
+    defaultClass: "심학2",
+    supportsDayFilter: false,
+    questions: MT_G2_MINI_02_QUESTIONS,
   },
   {
     key: "antifreeze-vol1",
