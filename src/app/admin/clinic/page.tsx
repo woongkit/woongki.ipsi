@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { ArrowLeft, ClipboardCheck, Copy, Plus, RotateCcw, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, Copy, ExternalLink, Link2, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -79,6 +79,8 @@ export default function AdminClinicHubPage() {
   const [retestDrafts, setRetestDrafts] = useState<Record<string, RetestDraft>>({});
   const [retestOnlyPending, setRetestOnlyPending] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [variantOffsets, setVariantOffsets] = useState<Record<string, number>>({});
+  const [origin, setOrigin] = useState("");
   const [openPreset, setOpenPreset] = useState<{ studentId: string; category: PresetCategory } | null>(null);
   const [customPresets, setCustomPresets] = useState<{ homework: string[]; clinic: string[] }>({
     homework: [],
@@ -87,6 +89,9 @@ export default function AdminClinicHubPage() {
   const [newPresetText, setNewPresetText] = useState("");
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      setOrigin(window.location.origin);
+    }
     try {
       const raw = window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY);
       if (raw) {
@@ -860,49 +865,113 @@ export default function AdminClinicHubPage() {
             </Card>
           </div>
         ) : (
-          /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (ZERO MANUAL WRITING!) ===== */
+          /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (CUMULATIVE + VARIANT + MOBILE REPORT LINK) ===== */
           <div className="space-y-4">
-            <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex items-center gap-2.5 text-xs text-indigo-800 font-medium">
-              <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>
-                수기 작성 없이 <strong>출결 · 단어(100점) · 과제 · 클리닉(A/B/C) · 재시험 사유</strong>가 실시간으로 자동 조합됩니다. 버튼 1번으로 카톡 발송 문구를 복사하세요!
-              </span>
+            <div className="bg-[#FAFAFB] border border-[#E4E4E7] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#3F3F46]">
+              <div className="flex items-center gap-2.5">
+                <Sparkles className="w-4 h-4 text-[#111113] shrink-0" />
+                <span>
+                  이전 회차 기록과 자동 비교해 <strong>“금일도 지난번과 마찬가지로…” · 연속 출석/통과 · 등급 상승</strong> 멘트를 매주 자연스럽게 변주합니다.
+                </span>
+              </div>
+              <a
+                href="/r/demo"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111113] text-white text-[11.5px] font-bold hover:opacity-85 shrink-0"
+              >
+                <ExternalLink className="w-3 h-3" />
+                학부모 비로그인 화면 샘플 보기
+              </a>
             </div>
 
             <div className="grid gap-4">
               {filteredStudents.map((stu) => {
                 const cls = normalizeClassName(stu.class_name);
                 const stuRecs = records.filter((r) => r.student_id === stu.id);
+                const vOffset = variantOffsets[stu.id] || 0;
+                const reportPath = `/r/${stu.id}`;
+                const reportUrl = origin ? `${origin}${reportPath}` : reportPath;
                 const fb = buildAutoWeeklyFeedback({
                   studentName: stu.name,
                   className: cls,
                   weekLabel,
                   records: stuRecs,
+                  variantOffset: vOffset,
+                  reportUrl,
                 });
 
                 return (
                   <Card key={stu.id} className="bg-white border-slate-200 rounded-2xl">
                     <CardContent className="p-5 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-bold">
                             {cls}
                           </span>
                           <span className="text-sm font-black text-slate-900">
                             {stu.name} · {weekLabel} 클리닉 피드백
                           </span>
+                          {fb.trendTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-2 py-0.5 rounded bg-[#EDF5F1] text-[#166534] text-[10.5px] font-bold"
+                            >
+                              {tag}
+                            </span>
+                          ))}
                         </div>
-                        <Button
-                          size="sm"
-                          disabled={!fb.fullKakaoText}
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(fb.fullKakaoText);
-                            toast.success(`${stu.name} 카톡 클리닉 피드백 복사 완료!`);
-                          }}
-                          className="bg-slate-900 hover:bg-slate-800 text-white text-xs gap-1.5 rounded-lg"
-                        >
-                          <Copy className="w-3.5 h-3.5" /> 카톡 피드백 복사
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={!fb.latest}
+                            onClick={() =>
+                              setVariantOffsets((prev) => ({
+                                ...prev,
+                                [stu.id]: ((prev[stu.id] || 0) + 1) % 3,
+                              }))
+                            }
+                            className="h-8 text-[11.5px] gap-1 border-slate-200"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            표현 바꾸기 ({(vOffset % 3) + 1}/3)
+                          </Button>
+                          <a
+                            href={reportPath}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 hover:border-slate-900 hover:text-slate-900"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            학부모 화면
+                          </a>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(reportUrl);
+                              toast.success(`${stu.name} 비로그인 학부모 리포트 링크 복사 완료!`);
+                            }}
+                            className="h-8 text-[11.5px] gap-1 border-slate-200"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            링크 복사
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={!fb.fullKakaoText}
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(fb.fullKakaoText);
+                              toast.success(`${stu.name} 카톡 클리닉 피드백(리포트 링크 포함) 복사 완료!`);
+                            }}
+                            className="h-8 bg-slate-900 hover:bg-slate-800 text-white text-xs gap-1.5 rounded-lg"
+                          >
+                            <Copy className="w-3.5 h-3.5" /> 카톡 피드백 복사
+                          </Button>
+                        </div>
                       </div>
 
                       <div className="grid sm:grid-cols-3 gap-3 text-xs">

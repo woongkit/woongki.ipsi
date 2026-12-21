@@ -415,73 +415,434 @@ export function getMonthlyAttendanceCount(
   return { attended, late, absent, earlyLeave, total: mine.length };
 }
 
+function stableHash(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function pickVariant<T>(options: T[], seed: number, salt: number): T {
+  const idx = Math.abs(seed + salt * 31) % options.length;
+  return options[idx];
+}
+
+function clinicRank(g: ClinicGrade): number {
+  return g === "A" ? 3 : g === "B" ? 2 : 1;
+}
+
 export function buildAutoWeeklyFeedback(params: {
   studentName: string;
   className: string;
   weekLabel: string;
   records: DailyRecord[];
+  variantOffset?: number;
+  reportUrl?: string;
 }): {
   attitude: string;
   diagnosis: string;
   prescription: string;
   fullKakaoText: string;
   latest: DailyRecord | null;
+  trendTags: string[];
+  stats: {
+    attendanceStreak: number;
+    homeworkStreak: number;
+    vocabPassStreak: number;
+    clinicAStreak: number;
+    vocabDelta: number | null;
+    avgVocab: number | null;
+    monthlyAttended: number;
+    monthNum: number;
+  };
 } {
-  const { studentName, className, weekLabel, records } = params;
-  const sorted = [...records].sort((a, b) => b.record_date.localeCompare(a.record_date));
-  const rec = sorted.find((r) => r.week_label === weekLabel) || sorted[0] || null;
+  const {
+    studentName,
+    className,
+    weekLabel,
+    records,
+    variantOffset = 0,
+    reportUrl,
+  } = params;
+  const sortedDesc = [...records].sort((a, b) => b.record_date.localeCompare(a.record_date));
+  const rec = sortedDesc.find((r) => r.week_label === weekLabel) || sortedDesc[0] || null;
   const ym = rec ? rec.record_date.slice(0, 7) : new Date().toISOString().slice(0, 7);
   const mNum = Number(ym.split("-")[1] || 12);
   const mStats = rec
-    ? getMonthlyAttendanceCount(rec.student_id, sorted, ym)
+    ? getMonthlyAttendanceCount(rec.student_id, sortedDesc, ym)
     : { attended: 0, late: 0, absent: 0, earlyLeave: 0, total: 0 };
 
   if (!rec) {
     return {
       attitude: `${studentName} 학생의 ${weekLabel} 출결 기록이 아직 입력되지 않았습니다.`,
-      diagnosis: "단어·과제·클리닉 기록 저장 시 자동으로 생성됩니다.",
-      prescription: "기록 동기화 후 처방 멘트가 표시됩니다.",
+      diagnosis: "단어·과제·클리닉 기록 저장 시 누적 이력과 함께 자동으로 생성됩니다.",
+      prescription: "기록 동기화 후 맞춤 처방 멘트가 표시됩니다.",
       fullKakaoText: "",
       latest: null,
+      trendTags: [],
+      stats: {
+        attendanceStreak: 0,
+        homeworkStreak: 0,
+        vocabPassStreak: 0,
+        clinicAStreak: 0,
+        vocabDelta: null,
+        avgVocab: null,
+        monthlyAttended: 0,
+        monthNum: mNum,
+      },
     };
   }
 
+  // Chronological history up to and including `rec`
+  const historyAsc = [...records]
+    .filter((r) => r.record_date <= rec.record_date)
+    .sort((a, b) => a.record_date.localeCompare(b.record_date));
+  const curIdx = historyAsc.findIndex((r) => r.id === rec.id);
+  const upToCurrent = curIdx >= 0 ? historyAsc.slice(0, curIdx + 1) : [rec];
+  const prevRecords = upToCurrent.slice(0, -1);
+  const prev = prevRecords[prevRecords.length - 1] || null;
+
+  // Consecutive streaks (counting backward from `rec`)
+  let attendanceStreak = 0;
+  for (let i = upToCurrent.length - 1; i >= 0; i--) {
+    if (upToCurrent[i].attendance === "present") attendanceStreak += 1;
+    else break;
+  }
+
+  let homeworkStreak = 0;
+  for (let i = upToCurrent.length - 1; i >= 0; i--) {
+    if (upToCurrent[i].homework_status === "done") homeworkStreak += 1;
+    else break;
+  }
+
+  let homeworkWeakStreak = 0;
+  for (let i = upToCurrent.length - 1; i >= 0; i--) {
+    if (upToCurrent[i].homework_status !== "done") homeworkWeakStreak += 1;
+    else break;
+  }
+
+  const nonAbsentHistory = upToCurrent.filter((r) => r.attendance !== "absent");
+  let vocabPassStreak = 0;
+  for (let i = nonAbsentHistory.length - 1; i >= 0; i--) {
+    if (nonAbsentHistory[i].vocab_score >= 90) vocabPassStreak += 1;
+    else break;
+  }
+
+  let vocabFailStreak = 0;
+  for (let i = nonAbsentHistory.length - 1; i >= 0; i--) {
+    if (nonAbsentHistory[i].vocab_score < 90) vocabFailStreak += 1;
+    else break;
+  }
+
+  let clinicAStreak = 0;
+  for (let i = upToCurrent.length - 1; i >= 0; i--) {
+    if (upToCurrent[i].clinic_grade === "A") clinicAStreak += 1;
+    else break;
+  }
+
+  const prevNonAbsent = [...prevRecords].reverse().find((r) => r.attendance !== "absent") || null;
+  const vocabDelta =
+    rec.attendance !== "absent" && prevNonAbsent
+      ? rec.vocab_score - prevNonAbsent.vocab_score
+      : null;
+
+  const avgVocab =
+    nonAbsentHistory.length > 0
+      ? Math.round(
+          (nonAbsentHistory.reduce((acc, r) => acc + r.vocab_score, 0) / nonAbsentHistory.length) *
+            10
+        ) / 10
+      : null;
+
+  const seed = stableHash(`${studentName}|${rec.record_date}|${weekLabel}`) + variantOffset;
+  const trendTags: string[] = [];
+
+  if (attendanceStreak >= 2) trendTags.push(`정상출석 ${attendanceStreak}연속`);
+  if (homeworkStreak >= 2) trendTags.push(`과제완수 ${homeworkStreak}연속`);
+  if (vocabPassStreak >= 2) trendTags.push(`단어1차통과 ${vocabPassStreak}연속`);
+  if (vocabDelta !== null && vocabDelta >= 5) trendTags.push(`단어 +${vocabDelta}점 상승`);
+  if (prev && clinicRank(rec.clinic_grade) > clinicRank(prev.clinic_grade)) {
+    trendTags.push(`클리닉 ${prev.clinic_grade}→${rec.clinic_grade} 상승`);
+  } else if (clinicAStreak >= 2) {
+    trendTags.push(`클리닉 A ${clinicAStreak}연속`);
+  }
+
+  // 1. 출결 & 과제 태도 (누적·비교 반영)
   const attParts: string[] = [];
   if (rec.attendance === "present") {
-    attParts.push(`${studentName} 학생은 ${weekLabel} 정규 수업에 정상 출석하였습니다(${mNum}월 누적 ${mStats.attended}회 출석).`);
+    if (attendanceStreak >= 3) {
+      attParts.push(
+        pickVariant(
+          [
+            `금일도 지난 시간에 이어 지각 없이 정상 출석하며 최근 ${attendanceStreak}회 연속 안정적인 학습 리듬을 이어가고 있습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `최근 ${attendanceStreak}회 연속 빠짐없이 정시에 등원 중이며, ${weekLabel} 수업 역시 흐트러짐 없이 성실히 참여했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `${studentName} 학생은 금일도 변함없이 정상 출석하여 최근 ${attendanceStreak}회 연속 깔끔한 출결 흐름을 유지하고 있습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+          ],
+          seed,
+          1
+        )
+      );
+    } else if (attendanceStreak === 2) {
+      attParts.push(
+        pickVariant(
+          [
+            `금일도 지난번과 마찬가지로 정시에 정상 출석하여 집중력 있게 수업에 임했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `지난 수업에 이어 오늘도 지각 없이 정상 등원하며 좋은 페이스를 이어가고 있습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `${weekLabel} 정규 수업 역시 지난 시간과 동일하게 정상 출석하여 안정된 태도로 수업을 소화했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+          ],
+          seed,
+          1
+        )
+      );
+    } else if (prev && prev.attendance !== "present") {
+      attParts.push(
+        pickVariant(
+          [
+            `지난 시간 출결 변동(${ATTENDANCE_META[prev.attendance].label}) 이후 금일은 정시에 정상 출석하여 수업 흐름을 빠르게 되찾았습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `직전 회차의 출결 공백을 잘 추스르고 금일은 정상 등원해 안정적으로 수업에 집중했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+          ],
+          seed,
+          1
+        )
+      );
+    } else {
+      attParts.push(
+        pickVariant(
+          [
+            `${studentName} 학생은 ${weekLabel} 정규 수업에 정시 출석하여 차분하게 수업에 참여했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `${weekLabel} 수업에 정상 등원해 전반적으로 집중도 높은 학습 태도를 보여주었습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+            `금일 ${weekLabel} 정규 수업에 정상 출석하며 기분 좋게 학습 일정을 소화했습니다(${mNum}월 누적 ${mStats.attended}회 출석).`,
+          ],
+          seed,
+          1
+        )
+      );
+    }
   } else if (rec.attendance === "late") {
-    attParts.push(`${studentName} 학생은 ${weekLabel} 수업에 지각 등원하였습니다(${mNum}월 누적 ${mStats.attended}회 출석).`);
+    attParts.push(
+      prev?.attendance === "late"
+        ? `지난 회차에 이어 금일도 다소 늦게 등원하였으나(${mNum}월 누적 ${mStats.attended}회 출석), 입실 후에는 빠르게 수업에 합류하도록 챙겼습니다.`
+        : `${studentName} 학생은 ${weekLabel} 수업에 다소 지각 등원하였으나(${mNum}월 누적 ${mStats.attended}회 출석), 도착 후 누락된 앞부분은 현장에서 보완 안내했습니다.`
+    );
   } else if (rec.attendance === "early_leave") {
-    attParts.push(`${studentName} 학생은 ${weekLabel} 수업 중 조퇴하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 후반부 진도는 복습 영상으로 보완하도록 안내했습니다.`);
+    attParts.push(
+      `${studentName} 학생은 ${weekLabel} 수업 중 조퇴하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 후반부 진도는 복습 영상으로 빈틈없이 보완하도록 안내했습니다.`
+    );
   } else {
-    attParts.push(`${studentName} 학생은 ${weekLabel} 정규 수업에 결석하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 복습 영상 시청 및 보충 일정을 안내하고 있습니다.`);
+    attParts.push(
+      `${studentName} 학생은 ${weekLabel} 정규 수업에 결석하였습니다(${mNum}월 누적 ${mStats.attended}회 출석). 결석분 복습 영상 시청 및 보충 일정을 별도로 챙기고 있습니다.`
+    );
   }
-  if (rec.homework_status === "done") attParts.push("주간 과제는 성실히 완료했습니다.");
-  else if (rec.homework_status === "partial") attParts.push("주간 과제는 일부 미흡하여 현장에서 보완 점검했습니다.");
-  else attParts.push("주간 과제가 미제출 상태여서 추가 보충을 통해 마무리하도록 지도했습니다.");
 
+  if (rec.homework_status === "done") {
+    if (homeworkStreak >= 3) {
+      attParts.push(
+        pickVariant(
+          [
+            `과제 역시 최근 ${homeworkStreak}회 연속 빠짐없이 완성해 오며 탄탄한 자기주도 습관을 보여주고 있습니다.`,
+            `주간 과제도 ${homeworkStreak}회 연속 성실히 마무리해 와서 수업 내용 흡수 속도가 한층 빨라졌습니다.`,
+            `벌써 ${homeworkStreak}회 연속 과제를 완벽히 수행해 오고 있어 수업과 복습의 선순환이 잘 잡혀 있습니다.`,
+          ],
+          seed,
+          2
+        )
+      );
+    } else if (homeworkStreak === 2) {
+      attParts.push(
+        pickVariant(
+          [
+            `주간 과제도 지난번과 마찬가지로 빈틈없이 완료해 와서 복습 효과가 잘 이어졌습니다.`,
+            `지난 시간에 이어 금일 역시 과제를 깔끔하게 해 온 점이 아주 좋았습니다.`,
+            `과제 수행도 지난 회차에 이어 성실하게 완료하며 좋은 흐름을 지키고 있습니다.`,
+          ],
+          seed,
+          2
+        )
+      );
+    } else if (prev && prev.homework_status !== "done") {
+      attParts.push(
+        pickVariant(
+          [
+            `특히 지난 시간 다소 아쉬웠던 주간 과제가 금일은 100% 완료로 뚜렷하게 개선되었습니다.`,
+            `직전 회차 대비 과제 완성도가 확실히 좋아져 이번 주는 전 범위를 깔끔하게 마무리해 왔습니다.`,
+          ],
+          seed,
+          2
+        )
+      );
+    } else {
+      attParts.push(
+        pickVariant(
+          [
+            `주간 과제는 성실히 완료해 와서 수업 준비가 잘 되어 있었습니다.`,
+            `부여된 주간 과제를 꼼꼼하게 수행해 와서 현장 점검이 매끄럽게 진행되었습니다.`,
+          ],
+          seed,
+          2
+        )
+      );
+    }
+  } else if (rec.homework_status === "partial") {
+    attParts.push(
+      homeworkWeakStreak >= 2
+        ? `주간 과제가 최근 ${homeworkWeakStreak}회 연속 일부 미흡한 상태여서, 가정 내 과제 분량 배분과 풀이 습관을 함께 잡아주고 있습니다.`
+        : `주간 과제는 일부 미흡한 문항이 있어 현장에서 부족한 부분을 바로 보완 점검했습니다.`
+    );
+  } else {
+    attParts.push(
+      homeworkWeakStreak >= 2
+        ? `주간 과제 미수행이 이어지고 있어 추가 보충 시간을 통해 반드시 밀린 분량을 끝내고 귀가하도록 관리하고 있습니다.`
+        : `주간 과제가 미제출 상태여서 추가 보충을 통해 누락 없이 마무리하도록 지도했습니다.`
+    );
+  }
+
+  // 2. 단어 · 클리닉 정밀 진단 (누적 점수 변화·연속 통과·등급 추이 반영)
   const diagParts: string[] = [];
   if (rec.attendance !== "absent") {
+    const deltaPhrase =
+      vocabDelta === null
+        ? ""
+        : vocabDelta > 0
+        ? `(직전 대비 +${vocabDelta}점)`
+        : vocabDelta < 0
+        ? `(직전 대비 ${vocabDelta}점)`
+        : "(직전과 동일)";
+
     if (rec.vocab_score >= 90) {
-      diagParts.push(`단어 테스트는 100점 만점에 ${rec.vocab_score}점으로 1차 통과(90점 기준)했습니다.`);
-    } else if (rec.retest_completed) {
-      if (rec.retest_score !== null && rec.retest_score >= 90) {
-        diagParts.push(`1차 단어 테스트 ${rec.vocab_score}점으로 재시험을 진행하여 ${rec.retest_score}점으로 통과 완료했습니다.`);
+      if (vocabPassStreak >= 3) {
+        diagParts.push(
+          pickVariant(
+            [
+              `단어 테스트는 금일도 ${rec.vocab_score}점${deltaPhrase}으로 통과하며 최근 ${vocabPassStreak}회 연속 1차 통과(누적 평균 ${avgVocab}점)를 이어가고 있습니다.`,
+              `어휘 관리가 매우 탄탄합니다. 최근 ${vocabPassStreak}회 연속 90점 이상을 기록 중이며, 오늘도 1차 ${rec.vocab_score}점으로 여유 있게 통과했습니다.`,
+              `금일도 지난 회차들과 마찬가지로 1차 단어 테스트를 ${rec.vocab_score}점으로 깔끔히 통과해 ${vocabPassStreak}회 연속 합격 흐름을 유지했습니다.`,
+            ],
+            seed,
+            3
+          )
+        );
+      } else if (vocabPassStreak === 2) {
+        diagParts.push(
+          pickVariant(
+            [
+              `단어 테스트는 지난번(${prevNonAbsent?.vocab_score}점)에 이어 금일도 ${rec.vocab_score}점${deltaPhrase}으로 1차 통과(90점 기준)를 유지했습니다.`,
+              `금일도 지난번과 마찬가지로 1차 단어 테스트를 ${rec.vocab_score}점으로 가볍게 통과하며 안정된 어휘 암기력을 보여주었습니다.`,
+              `지난 시간에 이어 오늘도 1차 단어 ${rec.vocab_score}점을 받아 두 회차 연속 깔끔하게 통과했습니다.`,
+            ],
+            seed,
+            3
+          )
+        );
+      } else if (prevNonAbsent && prevNonAbsent.vocab_score < 90) {
+        diagParts.push(
+          pickVariant(
+            [
+              `지난 시간 단어 재시험 대상(${prevNonAbsent.vocab_score}점)이었으나 금일은 1차에서 바로 ${rec.vocab_score}점${deltaPhrase}으로 통과하며 확실한 반등을 만들었습니다.`,
+              `직전 회차의 아쉬움을 딛고 오늘은 1차 단어 테스트에서 ${rec.vocab_score}점을 기록해 바로 통과했습니다. 암기 집중도가 크게 올라왔습니다.`,
+            ],
+            seed,
+            3
+          )
+        );
       } else {
-        const reason = rec.retest_reason?.trim() ? ` (${rec.retest_reason.trim()})` : " (오답 집중 정리로 보완)";
-        diagParts.push(`1차 단어 테스트 ${rec.vocab_score}점으로 재시험(${rec.retest_score ?? "-"}점) 및 보완 조치${reason}를 마치고 완료 처리했습니다.`);
+        diagParts.push(
+          pickVariant(
+            [
+              `단어 테스트는 100점 만점에 ${rec.vocab_score}점으로 1차 통과(90점 기준)했습니다.`,
+              `금일 1차 단어 테스트에서 ${rec.vocab_score}점을 받아 기준 점수(90점)를 안정적으로 통과했습니다.`,
+            ],
+            seed,
+            3
+          )
+        );
+      }
+    } else if (rec.retest_completed) {
+      const repeatPrefix =
+        vocabFailStreak >= 2
+          ? `지난 회차에 이어 금일도 1차 단어 점수가 ${rec.vocab_score}점으로 기준에 못 미쳤으나, `
+          : `1차 단어 테스트 ${rec.vocab_score}점으로 재시험을 진행하여 `;
+      if (rec.retest_score !== null && rec.retest_score >= 90) {
+        diagParts.push(`${repeatPrefix}재시험에서 ${rec.retest_score}점으로 확실히 보완·통과 완료했습니다.`);
+      } else {
+        const reason = rec.retest_reason?.trim()
+          ? ` (${rec.retest_reason.trim()})`
+          : " (오답 집중 정리로 보완)";
+        diagParts.push(
+          `${repeatPrefix}재시험(${rec.retest_score ?? "-"}점) 및 보완 조치${reason}를 마치고 완료 처리했습니다.`
+        );
       }
     } else {
-      diagParts.push(`1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 단어 재시험 대상이며 현재 미완료 상태입니다.`);
+      diagParts.push(
+        vocabFailStreak >= 2
+          ? `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${rec.vocab_score}점)으로 재시험 대상이며, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
+          : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 단어 재시험 대상이며 현재 보완 진행 예정입니다.`
+      );
     }
   }
 
-  if (rec.clinic_grade === "A") diagParts.push("영역별 클리닉 성취도는 [A등급 · 우수]으로 핵심 구문·독해 포인트를 정확히 소화했습니다.");
-  else if (rec.clinic_grade === "B") diagParts.push("영역별 클리닉 성취도는 [B등급 · 양호]으로 기본 이해는 안정적이며 오답 근거 확인 정확도를 더 높이고 있습니다.");
-  else diagParts.push("영역별 클리닉 성취도가 [C등급 · 미흡]으로 취약 문항에 대한 추가 보충 점검이 필요합니다.");
+  const prevGrade = prev?.clinic_grade || null;
+  if (rec.clinic_grade === "A") {
+    if (clinicAStreak >= 2) {
+      diagParts.push(
+        pickVariant(
+          [
+            `클리닉 성취도 역시 지난번과 마찬가지로 ${clinicAStreak}회 연속 [A등급 · 우수]을 지키며 핵심 구문과 오답 근거를 정확히 짚어냈습니다.`,
+            `영역별 클리닉에서도 ${clinicAStreak}회 연속 [A등급 · 우수]을 기록하며 실전 문항 적용력이 매우 안정적으로 올라와 있습니다.`,
+          ],
+          seed,
+          4
+        )
+      );
+    } else if (prevGrade && clinicRank("A") > clinicRank(prevGrade)) {
+      diagParts.push(
+        `영역별 클리닉 성취도가 직전 [${prevGrade}등급]에서 금일 [A등급 · 우수]으로 올라서며 오답 근거 파악 정확도가 눈에 띄게 좋아졌습니다.`
+      );
+    } else {
+      diagParts.push(
+        pickVariant(
+          [
+            `영역별 클리닉 성취도는 [A등급 · 우수]으로 핵심 구문·독해 포인트를 정확히 소화했습니다.`,
+            `클리닉 점검 결과 [A등급 · 우수]을 기록하며 수업 핵심 개념을 실전 문항에 잘 적용했습니다.`,
+          ],
+          seed,
+          4
+        )
+      );
+    }
+  } else if (rec.clinic_grade === "B") {
+    if (prevGrade === "C") {
+      diagParts.push(
+        `클리닉 성취도가 지난 [${prevGrade}등급]에서 금일 [B등급 · 양호]으로 한 단계 상승하며 기본 문항 안정감이 좋아지고 있습니다.`
+      );
+    } else if (prevGrade === "A") {
+      diagParts.push(
+        `클리닉 성취도는 직전 [A등급]에서 금일 [B등급 · 양호]으로 다소 내려와, 헷갈렸던 고난도 선지 근거를 현장에서 다시 정리했습니다.`
+      );
+    } else {
+      diagParts.push(
+        pickVariant(
+          [
+            `영역별 클리닉 성취도는 [B등급 · 양호]으로 기본 이해는 안정적이며 오답 근거 확인 정확도를 한 단계 더 끌어올리고 있습니다.`,
+            `클리닉은 [B등급 · 양호] 수준으로 무난히 소화했으며, 까다로운 변형 선지 소거 연습을 이어가고 있습니다.`,
+          ],
+          seed,
+          4
+        )
+      );
+    }
+  } else {
+    diagParts.push(
+      prevGrade === "C"
+        ? `클리닉 성취도가 직전에 이어 [C등급 · 미흡]으로 나타나, 취약 유형을 세분화해 1:1 추가 보충 점검을 집중 진행합니다.`
+        : `영역별 클리닉 성취도가 [C등급 · 미흡]으로 취약 문항에 대한 추가 보충 점검이 필요합니다.`
+    );
+  }
 
   if (rec.memo?.trim()) diagParts.push(`현장 클리닉 메모: ${rec.memo.trim()}`);
 
+  // 3. 다음 주 처방 & 가정 협조 (누적 흐름 기반 변주)
   const needsMakeup =
     rec.weekend_summon ||
     rec.clinic_grade === "C" ||
@@ -492,14 +853,64 @@ export function buildAutoWeeklyFeedback(params: {
   const prescParts: string[] = [];
   if (needsMakeup) {
     if (rec.weekend_completed) {
-      prescParts.push("이번 주 미흡 항목은 추가 보충 클리닉을 통해 모두 마무리 완료했습니다.");
+      prescParts.push(
+        pickVariant(
+          [
+            `이번 주 미흡 항목은 추가 보충 클리닉을 통해 빈틈없이 마무리 완료했습니다.`,
+            `보완이 필요했던 항목들은 금주 보충 클리닉에서 모두 점검을 마쳤습니다.`,
+          ],
+          seed,
+          5
+        )
+      );
     } else {
-      prescParts.push("금요일 또는 토요일 오전 추가 의무 클리닉에서 미흡 항목을 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.");
+      prescParts.push(
+        pickVariant(
+          [
+            `금요일 또는 토요일 오전 추가 의무 클리닉에서 미흡 항목을 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`,
+            `주중 발생한 학습 공백이 누적되지 않도록 금·토 추가 클리닉에서 끝까지 보완 점검하겠습니다.`,
+          ],
+          seed,
+          5
+        )
+      );
     }
+  } else if (vocabPassStreak >= 2 && homeworkStreak >= 2) {
+    prescParts.push(
+      pickVariant(
+        [
+          `최근 연속해서 아주 이상적인 학습 페이스를 유지하고 있습니다. 이 흐름 그대로 고난도 빈칸·어법 변형 문항의 정밀도를 한 단계 더 높이겠습니다.`,
+          `출결·단어·과제 모두 흔들림 없는 상승 궤도에 올라 있습니다. 다음 주에는 실전 시간 관리와 고난도 선지 판단력까지 함께 끌어올리겠습니다.`,
+          `누적 학습 습관이 탄탄히 잡혀가고 있는 시기입니다. 현재의 안정된 리듬을 지키며 실전 모의고사 감각을 더욱 단단히 다지겠습니다.`,
+        ],
+        seed,
+        5
+      )
+    );
   } else {
-    prescParts.push("현재 매우 안정적인 페이스입니다. 다음 주에도 누적 단어 90점 이상과 고난도 변형 문항 정확도를 유지하겠습니다.");
+    prescParts.push(
+      pickVariant(
+        [
+          `현재 안정적인 페이스를 잘 만들어가고 있습니다. 다음 주에도 누적 단어 90점 이상과 오답 근거 정리 습관을 꾸준히 유지하겠습니다.`,
+          `금주 학습 흐름이 매우 좋습니다. 다음 회차에서도 핵심 어휘와 구문 정확도를 흔들림 없이 이어가도록 지도하겠습니다.`,
+        ],
+        seed,
+        5
+      )
+    );
   }
-  prescParts.push("가정에서는 매일 15분씩 단어장 당일 범위 회독 여부만 가볍게 챙겨주시면 큰 도움이 됩니다.");
+
+  prescParts.push(
+    pickVariant(
+      [
+        `가정에서는 매일 15분씩 단어장 당일 범위 회독 여부만 가볍게 챙겨주시면 큰 도움이 됩니다.`,
+        `가정에서는 등원 전날 단어 누적 복습과 과제 마무리 여부만 한 번씩 확인해 주시면 감사하겠습니다.`,
+        `집에서도 하루 15분 정도 단어장 소리 내어 회독하는 습관만 응원해 주시면 실력 상승 속도가 훨씬 빨라집니다.`,
+      ],
+      seed,
+      6
+    )
+  );
 
   const attitude = attParts.join(" ");
   const diagnosis = diagParts.join(" ");
@@ -507,18 +918,18 @@ export function buildAutoWeeklyFeedback(params: {
 
   const vocabLine =
     rec.vocab_score >= 90
-      ? `${rec.vocab_score}점 (1차 통과)`
+      ? `${rec.vocab_score}점 (1차 통과${vocabPassStreak >= 2 ? ` · ${vocabPassStreak}연속` : ""})`
       : rec.retest_completed
       ? `1차 ${rec.vocab_score}점 → 재시 ${rec.retest_score ?? "-"}점 완료${rec.retest_reason ? ` (${rec.retest_reason})` : ""}`
       : `1차 ${rec.vocab_score}점 (재시 미완료)`;
 
-  const fullKakaoText = [
+  const lines = [
     `[입시는이쌤 · WK ENGLISH] ${studentName} 학생 ${weekLabel} 클리닉 피드백`,
     ``,
     `■ ${weekLabel} 학습 현황 (${className})`,
-    `• 출결: ${ATTENDANCE_META[rec.attendance].label} (${mNum}월 누적 ${mStats.attended}회 출석)`,
+    `• 출결: ${ATTENDANCE_META[rec.attendance].label} (${mNum}월 누적 ${mStats.attended}회 출석${attendanceStreak >= 2 ? ` · ${attendanceStreak}연속` : ""})`,
     `• 단어: ${vocabLine}`,
-    `• 과제: ${HOMEWORK_META[rec.homework_status].label} / 클리닉: ${rec.clinic_grade}등급 (${CLINIC_GRADE_META[rec.clinic_grade].desc})`,
+    `• 과제: ${HOMEWORK_META[rec.homework_status].label}${homeworkStreak >= 2 ? ` (${homeworkStreak}연속)` : ""} / 클리닉: ${rec.clinic_grade}등급 (${CLINIC_GRADE_META[rec.clinic_grade].desc})`,
     ``,
     `■ 담당 강사 클리닉 피드백`,
     `1. 출결 & 학습 태도`,
@@ -529,11 +940,32 @@ export function buildAutoWeeklyFeedback(params: {
     ``,
     `3. 다음 주 처방 & 가정 협조`,
     prescription,
-    ``,
-    `입시는이쌤 영어 강사 김웅기 드림`,
-  ].join("\n");
+  ];
 
-  return { attitude, diagnosis, prescription, fullKakaoText, latest: rec };
+  if (reportUrl) {
+    lines.push(``, `■ 학부모 모바일 학습 리포트 (로그인 없이 바로 확인)`, `▶ ${reportUrl}`);
+  }
+
+  lines.push(``, `입시는이쌤 영어 강사 김웅기 드림`);
+
+  return {
+    attitude,
+    diagnosis,
+    prescription,
+    fullKakaoText: lines.join("\n"),
+    latest: rec,
+    trendTags,
+    stats: {
+      attendanceStreak,
+      homeworkStreak,
+      vocabPassStreak,
+      clinicAStreak,
+      vocabDelta,
+      avgVocab,
+      monthlyAttended: mStats.attended,
+      monthNum: mNum,
+    },
+  };
 }
 
 interface OnboardingClassTemplate {
