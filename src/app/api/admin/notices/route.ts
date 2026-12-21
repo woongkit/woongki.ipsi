@@ -18,14 +18,24 @@ function isAdmin(req: NextRequest) {
 export async function POST(req: NextRequest) {
   if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { title, content, is_pinned } = await req.json();
+  const { title, content, is_pinned, target_class } = await req.json();
   if (!title?.trim() || !content?.trim()) {
     return NextResponse.json({ error: "제목과 내용을 입력해주세요." }, { status: 400 });
   }
 
+  const normalizedClass =
+    typeof target_class === "string" && target_class.trim() && target_class.trim() !== "전체"
+      ? target_class.trim()
+      : null;
+
   const { data, error } = await adminClient()
     .from("notices")
-    .insert({ title: title.trim(), content: content.trim(), is_pinned: !!is_pinned })
+    .insert({
+      title: title.trim(),
+      content: content.trim(),
+      is_pinned: !!is_pinned,
+      target_class: normalizedClass,
+    })
     .select()
     .single();
 
