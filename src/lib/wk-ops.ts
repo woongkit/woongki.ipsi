@@ -437,6 +437,7 @@ export interface FeedbackOmrSummary {
   percentage: number;
   classAvgScore: number | null;
   classAvgPct: number | null;
+  classRank?: number | null;
   classCount: number;
   wrongTypeCounts: Array<{ type: string; count: number }>;
   wrongNumbers: number[];
@@ -926,16 +927,20 @@ export function buildAutoWeeklyFeedback(params: {
   }
 
   if (omrSummary) {
-    const avgPart =
-      omrSummary.classAvgScore !== null
-        ? ` (반 평균 ${omrSummary.classAvgScore}/${omrSummary.maxScore}점)`
-        : "";
+    const metaParts: string[] = [];
+    if (omrSummary.classRank != null && omrSummary.classCount > 0) {
+      metaParts.push(`반 ${omrSummary.classRank}등/${omrSummary.classCount}명`);
+    }
+    if (omrSummary.classAvgScore !== null) {
+      metaParts.push(`반 평균 ${omrSummary.classAvgScore}/${omrSummary.maxScore}점`);
+    }
+    const metaSuffix = metaParts.length > 0 ? ` · ${metaParts.join(" · ")}` : "";
     const topTypes = omrSummary.wrongTypeCounts
       .slice(0, 4)
       .map((t) => `${t.type}${t.count > 1 ? ` ${t.count}` : ""}`)
       .join(", ");
     diagParts.push(
-      `${omrSummary.shortTitle} 실전 풀이는 ${omrSummary.score}/${omrSummary.maxScore}점(${omrSummary.correctCount}/${omrSummary.totalQuestions}문항)${avgPart}을 기록했으며${
+      `${omrSummary.shortTitle} 실전 풀이는 ${omrSummary.score}/${omrSummary.maxScore}점(${omrSummary.correctCount}/${omrSummary.totalQuestions}문항${metaSuffix})을 기록했으며${
         topTypes ? `, 주요 오답 유형은 [${topTypes}]입니다.` : `, 전 문항을 정확히 풀어냈습니다.`
       }`
     );
@@ -1030,8 +1035,10 @@ export function buildAutoWeeklyFeedback(params: {
   const omrLines = omrSummary
     ? [
         `• ${omrSummary.shortTitle}: ${omrSummary.score}/${omrSummary.maxScore}점 (${omrSummary.correctCount}/${omrSummary.totalQuestions}문항${
-          omrSummary.classAvgScore !== null ? ` · 반 평균 ${omrSummary.classAvgScore}점` : ""
-        })`,
+          omrSummary.classRank != null && omrSummary.classCount > 0
+            ? ` · 반 ${omrSummary.classRank}등/${omrSummary.classCount}명`
+            : ""
+        }${omrSummary.classAvgScore !== null ? ` · 반 평균 ${omrSummary.classAvgScore}점` : ""})`,
         ...(omrSummary.wrongTypeCounts.length > 0
           ? [
               `• 오답 유형: ${omrSummary.wrongTypeCounts

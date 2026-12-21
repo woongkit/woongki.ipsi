@@ -1280,6 +1280,7 @@ export interface OmrTrendPoint {
   percentage: number;
   classAvgScore: number | null;
   classAvgPct: number | null;
+  classRank: number | null;
   classCount: number;
   wrongTypeCounts: Array<{ type: string; count: number }>;
   wrongNumbers: number[];
@@ -1361,8 +1362,22 @@ export function buildStudentOmrAnalytics(params: {
       (p) => p.exam_key === sub.exam_key && p.scope_label === sub.scope_label
     );
     const classPeers = peers.filter((p) => p.class_name === className);
-    const pool = classPeers.length > 0 ? classPeers : peers;
+    const rawPool = classPeers.length > 0 ? classPeers : peers;
+    // Deduplicate by student_name keeping latest submission per student
+    const latestByStudent = new Map<string, OmrSubmissionRow>();
+    for (const p of [...rawPool].sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))) {
+      const key = p.student_name.trim();
+      if (!latestByStudent.has(key)) {
+        latestByStudent.set(key, p);
+      }
+    }
+    const pool = Array.from(latestByStudent.values());
     const classCount = pool.length;
+    const myScore = Number(sub.score || 0);
+    const classRank =
+      classCount > 0
+        ? pool.filter((p) => Number(p.score || 0) > myScore).length + 1
+        : null;
     const classAvgScore =
       classCount > 0
         ? Number((pool.reduce((acc, p) => acc + Number(p.score || 0), 0) / classCount).toFixed(1))
@@ -1380,13 +1395,14 @@ export function buildStudentOmrAnalytics(params: {
       shortTitle: getOmrShortLabel(sub.exam_key, sub.exam_title),
       examTitle: sub.exam_title,
       scopeLabel: sub.scope_label,
-      score: Number(sub.score || 0),
+      score: myScore,
       maxScore: Number(sub.max_score || 0),
       correctCount: Number(sub.correct_count || 0),
       totalQuestions: Number(sub.total_questions || 0),
       percentage: Number(sub.percentage || 0),
       classAvgScore,
       classAvgPct,
+      classRank,
       classCount,
       wrongTypeCounts: extractWrongTypeCounts(sub),
       wrongNumbers: sub.wrong_numbers || [],

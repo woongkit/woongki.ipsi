@@ -1040,6 +1040,11 @@ export default function AdminClinicHubPage() {
                               <span className="text-[11.5px] text-[#52525B] font-semibold">
                                 ({latestOmr.correctCount}/{latestOmr.totalQuestions}문항 · {latestOmr.percentage}%)
                               </span>
+                              {latestOmr.classRank !== null && latestOmr.classCount > 0 && (
+                                <span className="px-2 py-0.5 bg-[#111113] text-white text-[11px] font-black">
+                                  반 {latestOmr.classRank}등 / {latestOmr.classCount}명
+                                </span>
+                              )}
                               {latestOmr.classAvgScore !== null && (
                                 <span className="px-2 py-0.5 bg-white border border-[#E4E4E7] text-[11px] font-bold text-[#3F3F46]">
                                   반 평균 {latestOmr.classAvgScore}/{latestOmr.maxScore}점
@@ -1064,6 +1069,7 @@ export default function AdminClinicHubPage() {
                                     {idx > 0 && <span className="text-[#A1A1AA]">→</span>}
                                     <span className="px-1.5 py-0.5 bg-white border border-[#E4E4E7] font-bold text-[#111113]">
                                       {pt.shortTitle.replace("미니모고 ", "")} {pt.score}/{pt.maxScore}
+                                      {pt.classRank !== null ? ` (${pt.classRank}등)` : ""}
                                     </span>
                                   </span>
                                 ))}

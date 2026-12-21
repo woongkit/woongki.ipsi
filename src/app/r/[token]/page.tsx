@@ -352,9 +352,11 @@ export default async function ParentMobileReportPage({
             </div>
             <p className="text-[11px] text-[#52525B] mt-0.5 truncate">
               {latestOmr
-                ? `${latestOmr.correctCount}/${latestOmr.totalQuestions}문항${
-                    latestOmr.classAvgScore !== null ? ` · 평균 ${latestOmr.classAvgScore}점` : ""
-                  }`
+                ? `${
+                    latestOmr.classRank !== null && latestOmr.classCount > 0
+                      ? `반 ${latestOmr.classRank}등/${latestOmr.classCount}명`
+                      : `${latestOmr.correctCount}/${latestOmr.totalQuestions}문항`
+                  }${latestOmr.classAvgScore !== null ? ` · 평균 ${latestOmr.classAvgScore}점` : ""}`
                 : "응시 기록 대기"}
             </p>
           </div>
@@ -408,43 +410,59 @@ export default async function ParentMobileReportPage({
               <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
                 <h2 className="text-[15px] font-black tracking-tight flex items-center gap-1.5">
                   <BookOpen className="w-4 h-4" />
-                  02. {latestOmr.shortTitle} 성적 · 평균 · 오답 유형
+                  02. {latestOmr.shortTitle} 성적 · 등수 · 평균 · 오답 유형
                 </h2>
                 <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
                   총 {omrAnalytics.trend.length}회 응시
                 </span>
               </div>
 
-              {/* Score vs Class Average Comparison Box */}
-              <div className="grid grid-cols-3 border border-[#111113] divide-x divide-[#111113] text-center tabular-nums">
-                <div className="py-3.5 px-2 bg-[#111113] text-white">
+              {/* Score vs Rank vs Class Average Comparison Box */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-[1px] bg-[#111113] border border-[#111113] text-center tabular-nums">
+                <div className="py-3 px-2 bg-[#111113] text-white">
                   <p className="text-[10.5px] font-bold text-white/70">학생 점수</p>
-                  <p className="text-[20px] font-black mt-0.5">
+                  <p className="text-[19px] font-black mt-0.5">
                     {latestOmr.score}
-                    <span className="text-[12px] font-bold text-white/70">/{latestOmr.maxScore}</span>
+                    <span className="text-[11.5px] font-bold text-white/70">/{latestOmr.maxScore}</span>
                   </p>
-                  <p className="text-[10.5px] text-white/75 mt-0.5">
+                  <p className="text-[10px] text-white/75 mt-0.5">
                     {latestOmr.correctCount}/{latestOmr.totalQuestions}문항 ({latestOmr.percentage}%)
                   </p>
                 </div>
-                <div className="py-3.5 px-2 bg-white">
+                <div className="py-3 px-2 bg-white">
+                  <p className="text-[10.5px] font-bold text-[#71717A]">
+                    {clsId} 반 등수
+                  </p>
+                  <p className="text-[19px] font-black text-[#111113] mt-0.5">
+                    {latestOmr.classRank !== null ? `${latestOmr.classRank}등` : "-"}
+                    {latestOmr.classCount > 0 && (
+                      <span className="text-[11.5px] font-bold text-[#71717A]">
+                        /{latestOmr.classCount}명
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-[10px] text-[#71717A] mt-0.5">
+                    동점 시 공동 순위
+                  </p>
+                </div>
+                <div className="py-3 px-2 bg-white">
                   <p className="text-[10.5px] font-bold text-[#71717A]">
                     {clsId} 반 평균
                   </p>
-                  <p className="text-[20px] font-black text-[#111113] mt-0.5">
+                  <p className="text-[19px] font-black text-[#111113] mt-0.5">
                     {latestOmr.classAvgScore !== null ? latestOmr.classAvgScore : "-"}
-                    <span className="text-[12px] font-bold text-[#71717A]">
+                    <span className="text-[11.5px] font-bold text-[#71717A]">
                       /{latestOmr.maxScore}
                     </span>
                   </p>
-                  <p className="text-[10.5px] text-[#71717A] mt-0.5">
-                    {latestOmr.classAvgPct !== null ? `평균 ${latestOmr.classAvgPct}%` : ""} ({latestOmr.classCount}명)
+                  <p className="text-[10px] text-[#71717A] mt-0.5">
+                    {latestOmr.classAvgPct !== null ? `정답률 ${latestOmr.classAvgPct}%` : ""}
                   </p>
                 </div>
-                <div className="py-3.5 px-2 bg-[#FAFAFB]">
+                <div className="py-3 px-2 bg-[#FAFAFB]">
                   <p className="text-[10.5px] font-bold text-[#71717A]">평균 대비</p>
                   <p
-                    className={`text-[20px] font-black mt-0.5 ${
+                    className={`text-[19px] font-black mt-0.5 ${
                       omrDiff === null
                         ? "text-[#111113]"
                         : omrDiff >= 0
@@ -458,8 +476,8 @@ export default async function ParentMobileReportPage({
                       ? `+${omrDiff}점`
                       : `${omrDiff}점`}
                   </p>
-                  <p className="text-[10.5px] text-[#71717A] mt-0.5">
-                    {latestOmr.shortTitle}
+                  <p className="text-[10px] text-[#71717A] mt-0.5">
+                    {omrDiff === null ? latestOmr.shortTitle : omrDiff >= 0 ? "반 평균 이상" : "보완 필요"}
                   </p>
                 </div>
               </div>
@@ -577,8 +595,10 @@ export default async function ParentMobileReportPage({
                           <p className="text-[11px] font-black text-[#111113]">
                             {pt.shortTitle}
                           </p>
-                          <p className="text-[10px] text-[#71717A]">
-                            /{pt.maxScore}점
+                          <p className="text-[10px] font-bold text-[#52525B]">
+                            {pt.classRank !== null && pt.classCount > 0
+                              ? `${pt.classRank}등/${pt.classCount}명`
+                              : `/${pt.maxScore}점`}
                           </p>
                         </div>
                       </div>
