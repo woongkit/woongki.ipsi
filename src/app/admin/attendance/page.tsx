@@ -7,7 +7,13 @@ import { CalendarCheck, ArrowLeft, CheckCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { normalizeClassName, WK_CLASSES } from "@/lib/classes";
+import {
+  getClassesForDate,
+  getLocalTodayIso,
+  getWeekLabelForDate,
+  normalizeClassName,
+  WK_CLASSES,
+} from "@/lib/classes";
 import {
   ATTENDANCE_META,
   AttendanceStatus,
@@ -23,12 +29,13 @@ export default function AdminAttendancePage() {
   const [students, setStudents] = useState<WkStudentRow[]>([]);
   const [records, setRecords] = useState<DailyRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedClass, setSelectedClass] = useState("all");
-  const [recordDate, setRecordDate] = useState(new Date().toISOString().slice(0, 10));
-  const [weekLabel, setWeekLabel] = useState("12월 3주차");
+  const [selectedClass, setSelectedClass] = useState("today");
+  const [recordDate, setRecordDate] = useState(() => getLocalTodayIso());
+  const [weekLabel, setWeekLabel] = useState(() => getWeekLabelForDate(getLocalTodayIso()));
   const [search, setSearch] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
 
+  const dayInfo = useMemo(() => getClassesForDate(recordDate), [recordDate]);
   const yearMonth = recordDate.slice(0, 7);
   const monthNum = Number(yearMonth.split("-")[1] || 12);
 
@@ -52,11 +59,15 @@ export default function AdminAttendancePage() {
   const filtered = useMemo(() => {
     return students.filter((s) => {
       const cls = normalizeClassName(s.class_name);
-      if (selectedClass !== "all" && cls !== selectedClass) return false;
+      if (selectedClass === "today") {
+        if (dayInfo.classIds.length > 0 && !dayInfo.classIds.includes(cls)) return false;
+      } else if (selectedClass !== "all" && cls !== selectedClass) {
+        return false;
+      }
       if (search.trim() && !s.name.includes(search.trim())) return false;
       return true;
     });
-  }, [students, selectedClass, search]);
+  }, [students, selectedClass, search, dayInfo]);
 
   function getTodayRecord(studentId: string): DailyRecord | undefined {
     return records.find((r) => r.student_id === studentId && r.record_date === recordDate);
@@ -151,10 +162,15 @@ export default function AdminAttendancePage() {
                 onChange={(e) => setSelectedClass(e.target.value)}
                 className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white"
               >
+                <option value="today">
+                  {dayInfo.classIds.length > 0
+                    ? `${dayInfo.dayLabel}요일 수업 반 (${dayInfo.classIds.join(" · ")})`
+                    : `${dayInfo.dayLabel}요일 정규 수업 없음 (전체)`}
+                </option>
                 <option value="all">전체 반</option>
                 {WK_CLASSES.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.id} ({c.label})
+                    {c.id} ({c.label}){dayInfo.classIds.includes(c.id) ? " · 오늘 수업" : ""}
                   </option>
                 ))}
               </select>
@@ -162,8 +178,11 @@ export default function AdminAttendancePage() {
               <input
                 type="date"
                 value={recordDate}
-                onChange={(e) => setRecordDate(e.target.value)}
-                className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono bg-white"
+                onChange={(e) => {
+                  setRecordDate(e.target.value);
+                  setWeekLabel(getWeekLabelForDate(e.target.value));
+                }}
+                className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs tabular-nums bg-white"
               />
 
               <select

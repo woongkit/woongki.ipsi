@@ -4,6 +4,7 @@ export interface ClassDefinition {
   school: string;
   grade: 1 | 2 | 3;
   schedule: string;
+  classDays: number[]; // 0=일, 1=월, 2=화, 3=수, 4=목, 5=금, 6=토
   clinic: string;
   otYoutubeUrl: string;
   defaultTuition: number;
@@ -17,6 +18,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     school: '심학고',
     grade: 1,
     schedule: '화 · 목 18:00 ~ 20:00',
+    classDays: [2, 4],
     clinic: '화 · 목 정규 클리닉 + 미흡자 금·토 오전 보충',
     otYoutubeUrl: 'https://youtu.be/TBWq9KuwNQk',
     defaultTuition: 320000,
@@ -28,6 +30,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     school: '교하고',
     grade: 1,
     schedule: '수 20:00 ~ 22:00 / 토 13:00 ~ 15:00',
+    classDays: [3, 6],
     clinic: '수 · 토 정규 클리닉 + 미흡자 금·토 오전 보충',
     otYoutubeUrl: 'https://youtu.be/TBWq9KuwNQk',
     defaultTuition: 320000,
@@ -39,6 +42,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     school: '심학고',
     grade: 2,
     schedule: '월 · 수 18:00 ~ 20:00',
+    classDays: [1, 3],
     clinic: '월 · 수 20:00 ~ 22:00 (수업 후) + 미흡자 금·토 보충',
     otYoutubeUrl: 'https://youtu.be/_DtFEqaexFE',
     defaultTuition: 320000,
@@ -50,6 +54,7 @@ export const WK_CLASSES: ClassDefinition[] = [
     school: '심학고',
     grade: 3,
     schedule: '화 20:00 ~ 22:00 / 토 15:00 ~ 17:00',
+    classDays: [2, 6],
     clinic: '화 18:00~20:00 · 토 13:00~15:00 (수업 전) + 미흡자 금·토 보충',
     otYoutubeUrl: 'https://youtu.be/baQTOgQ3rO4',
     defaultTuition: 320000,
@@ -81,4 +86,47 @@ export function normalizeClassName(raw?: string | null, fallback = '심학1'): s
 export function getClassDef(className?: string | null): ClassDefinition {
   const norm = normalizeClassName(className);
   return WK_CLASSES.find((c) => c.id === norm) || WK_CLASSES[0];
+}
+
+const KOR_DAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
+
+export function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getClassesForDate(dateStr?: string | null): {
+  dayOfWeek: number;
+  dayLabel: string;
+  classes: ClassDefinition[];
+  classIds: string[];
+} {
+  let dt = new Date();
+  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    dt = new Date(y, m - 1, d);
+  }
+  const dayOfWeek = dt.getDay();
+  const dayLabel = KOR_DAYS[dayOfWeek] || '';
+  const classes = WK_CLASSES.filter((c) => c.classDays.includes(dayOfWeek));
+  return {
+    dayOfWeek,
+    dayLabel,
+    classes,
+    classIds: classes.map((c) => c.id),
+  };
+}
+
+export function getWeekLabelForDate(dateStr?: string | null): string {
+  let dt = new Date();
+  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    dt = new Date(y, m - 1, d);
+  }
+  const month = dt.getMonth() + 1;
+  const week = Math.min(4, Math.ceil(dt.getDate() / 7));
+  return `${month}월 ${week}주차`;
 }

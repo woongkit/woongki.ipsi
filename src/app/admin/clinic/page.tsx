@@ -7,7 +7,13 @@ import { ArrowLeft, ClipboardCheck, Copy, ExternalLink, Link2, Plus, RefreshCw, 
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { normalizeClassName, WK_CLASSES } from "@/lib/classes";
+import {
+  getClassesForDate,
+  getLocalTodayIso,
+  getWeekLabelForDate,
+  normalizeClassName,
+  WK_CLASSES,
+} from "@/lib/classes";
 import {
   buildAutoWeeklyFeedback,
   CLINIC_GRADE_META,
@@ -71,9 +77,10 @@ export default function AdminClinicHubPage() {
   const [records, setRecords] = useState<DailyRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [selectedClass, setSelectedClass] = useState("all");
-  const [recordDate, setRecordDate] = useState(new Date().toISOString().slice(0, 10));
-  const [weekLabel, setWeekLabel] = useState("12월 3주차");
+  const [selectedClass, setSelectedClass] = useState("today");
+  const [recordDate, setRecordDate] = useState(() => getLocalTodayIso());
+  const [weekLabel, setWeekLabel] = useState(() => getWeekLabelForDate(getLocalTodayIso()));
+  const dayInfo = useMemo(() => getClassesForDate(recordDate), [recordDate]);
 
   const [clinicDrafts, setClinicDrafts] = useState<Record<string, ClinicDraft>>({});
   const [retestDrafts, setRetestDrafts] = useState<Record<string, RetestDraft>>({});
@@ -172,10 +179,14 @@ export default function AdminClinicHubPage() {
 
   const filteredStudents = useMemo(
     () =>
-      students.filter((s) =>
-        selectedClass === "all" ? true : normalizeClassName(s.class_name) === selectedClass
-      ),
-    [students, selectedClass]
+      students.filter((s) => {
+        const cls = normalizeClassName(s.class_name);
+        if (selectedClass === "today") {
+          return dayInfo.classIds.length === 0 ? true : dayInfo.classIds.includes(cls);
+        }
+        return selectedClass === "all" ? true : cls === selectedClass;
+      }),
+    [students, selectedClass, dayInfo]
   );
 
   function getRecord(studentId: string): DailyRecord | undefined {
@@ -281,12 +292,16 @@ export default function AdminClinicHubPage() {
   const retestRecords = useMemo(() => {
     return records
       .filter((r) => r.retest_required || (r.attendance !== "absent" && r.vocab_score < 90))
-      .filter((r) =>
-        selectedClass === "all" ? true : normalizeClassName(r.class_name) === selectedClass
-      )
+      .filter((r) => {
+        const cls = normalizeClassName(r.class_name);
+        if (selectedClass === "today") {
+          return dayInfo.classIds.length === 0 ? true : dayInfo.classIds.includes(cls);
+        }
+        return selectedClass === "all" ? true : cls === selectedClass;
+      })
       .filter((r) => (retestOnlyPending ? !r.retest_completed : true))
       .sort((a, b) => Number(a.retest_completed) - Number(b.retest_completed) || b.record_date.localeCompare(a.record_date));
-  }, [records, selectedClass, retestOnlyPending]);
+  }, [records, selectedClass, retestOnlyPending, dayInfo]);
 
   const pendingRetestCount = useMemo(
     () =>
@@ -422,10 +437,15 @@ export default function AdminClinicHubPage() {
               onChange={(e) => setSelectedClass(e.target.value)}
               className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white"
             >
+              <option value="today">
+                {dayInfo.classIds.length > 0
+                  ? `${dayInfo.dayLabel}요일 수업 반 (${dayInfo.classIds.join(" · ")})`
+                  : `${dayInfo.dayLabel}요일 정규 수업 없음 (전체)`}
+              </option>
               <option value="all">전체 반</option>
               {WK_CLASSES.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.id}
+                  {c.id}{dayInfo.classIds.includes(c.id) ? " · 오늘 수업" : ""}
                 </option>
               ))}
             </select>
@@ -441,14 +461,15 @@ export default function AdminClinicHubPage() {
               <option value="1월 3주차">1월 3주차</option>
               <option value="1월 4주차">1월 4주차</option>
             </select>
-            {tab === "clinic" && (
-              <input
-                type="date"
-                value={recordDate}
-                onChange={(e) => setRecordDate(e.target.value)}
-                className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono bg-white"
-              />
-            )}
+            <input
+              type="date"
+              value={recordDate}
+              onChange={(e) => {
+                setRecordDate(e.target.value);
+                setWeekLabel(getWeekLabelForDate(e.target.value));
+              }}
+              className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs tabular-nums bg-white"
+            />
           </div>
         </div>
 
