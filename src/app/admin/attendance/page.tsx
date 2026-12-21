@@ -73,7 +73,32 @@ export default function AdminAttendancePage() {
     return records.find((r) => r.student_id === studentId && r.record_date === recordDate);
   }
 
+  async function clearStatus(stu: WkStudentRow) {
+    setSavingId(stu.id);
+    try {
+      const res = await fetch(
+        `/api/admin/daily-records?student_id=${encodeURIComponent(stu.id)}&record_date=${encodeURIComponent(recordDate)}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "체크 해제 실패");
+        return;
+      }
+      setRecords((prev) =>
+        prev.filter((r) => !(r.student_id === stu.id && r.record_date === recordDate))
+      );
+      toast.success(`${stu.name} · 출결 체크 해제`);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   async function markStatus(stu: WkStudentRow, status: AttendanceStatus) {
+    if (getTodayRecord(stu.id)?.attendance === status) {
+      await clearStatus(stu);
+      return;
+    }
     setSavingId(stu.id);
     try {
       const res = await fetch("/api/admin/daily-records", {

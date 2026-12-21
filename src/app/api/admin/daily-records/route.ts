@@ -122,3 +122,25 @@ export async function POST(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ record: data });
 }
+
+// DELETE /api/admin/daily-records?student_id=...&record_date=... (출결 체크 해제)
+export async function DELETE(req: NextRequest) {
+  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const studentId = req.nextUrl.searchParams.get("student_id");
+  const recordDate = req.nextUrl.searchParams.get("record_date");
+
+  if (!studentId || !recordDate) {
+    return NextResponse.json({ error: "student_id와 record_date가 필요합니다." }, { status: 400 });
+  }
+
+  const db = adminClient();
+  const { error } = await db
+    .from("daily_records")
+    .delete()
+    .eq("student_id", studentId)
+    .eq("record_date", recordDate);
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
