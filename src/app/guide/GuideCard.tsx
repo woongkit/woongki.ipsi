@@ -7,10 +7,10 @@ import { Copy, Download } from "lucide-react";
 const W = 500;
 const FONT = "'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif";
 
-const KAKAO_STUDENT_TEXT = `[WK ENGLISH · 학습 포털 사용법 안내]
+const KAKAO_STUDENT_TEXT = `[WOONGKEY ENGLISH · 학습 포털 사용법 안내]
 
 안녕하세요, 김웅기 선생님입니다!
-수업 자료, 복습 영상, 시험/OMR 채점과 오답 정리를 한곳에서 확인하는 WK ENGLISH 학습 포털 사용법을 안내합니다.
+수업 자료, 복습 영상, 시험/OMR 채점과 오답 정리를 한곳에서 확인하는 WOONGKEY ENGLISH 학습 포털 사용법을 안내합니다.
 
 ■ 포털 주소
 ▶ https://woongki-ipsi.vercel.app
@@ -37,10 +37,10 @@ const KAKAO_STUDENT_TEXT = `[WK ENGLISH · 학습 포털 사용법 안내]
 
 상세 사용법 페이지: https://woongki-ipsi.vercel.app/guide`;
 
-const KAKAO_PARENT_TEXT = `[입시는이쌤 영어 · 김웅기T] WK ENGLISH 학습 포털 및 학부모 리포트 이용 안내
+const KAKAO_PARENT_TEXT = `[입시는이쌤 영어 · 김웅기T] WOONGKEY ENGLISH 학습 포털 및 학부모 리포트 이용 안내
 
 안녕하십니까, 학부모님. 입시는이쌤 고등부 영어 담당 김웅기입니다.
-학생들의 수업 복습·자료 확인과 주간 학습 현황 공유를 위한 WK ENGLISH 전용 학습 포털 이용 방법을 안내드립니다.
+학생들의 수업 복습·자료 확인과 주간 학습 현황 공유를 위한 WOONGKEY ENGLISH 전용 학습 포털 이용 방법을 안내드립니다.
 
 ■ 학습 포털 주소
 ▶ https://woongki-ipsi.vercel.app
@@ -163,7 +163,7 @@ function StudentGuideCard() {
                 WK
               </span>
               <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.14em" }}>
-                WK ENGLISH
+                WOONGKEY ENGLISH
               </span>
             </div>
             <span style={{ fontSize: 11, color: "rgba(255,255,255,0.65)", fontWeight: 600 }}>
@@ -293,7 +293,7 @@ function ParentGuideCard() {
         <div style={{ background: "#111113", color: "#FFFFFF", padding: "24px 26px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
             <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: "0.14em" }}>
-              WK ENGLISH · PARENT REPORT
+              WOONGKEY ENGLISH · PARENT REPORT
             </span>
             <span
               style={{

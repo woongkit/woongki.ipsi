@@ -349,7 +349,7 @@ export function downloadVCard(
   const blocks: string[] = [];
   for (const item of entries) {
     const cls = normalizeClassName(item.class_name);
-    const note = [`입시는이쌤 WK ENGLISH (${cls})`, item.memo ? `메모: ${item.memo}` : ""].filter(Boolean).join(" / ");
+    const note = [`입시는이쌤 WOONGKEY ENGLISH (${cls})`, item.memo ? `메모: ${item.memo}` : ""].filter(Boolean).join(" / ");
     const sp = formatKoreanPhone(item.student_phone);
     const pp = formatKoreanPhone(item.parent_phone);
 
@@ -361,7 +361,7 @@ export function downloadVCard(
           "VERSION:3.0",
           `FN;CHARSET=UTF-8:${escVcf(fn)}`,
           `N;CHARSET=UTF-8:${escVcf(fn)};;;;`,
-          `ORG;CHARSET=UTF-8:입시는이쌤 WK ENGLISH;${escVcf(cls)}`,
+          `ORG;CHARSET=UTF-8:입시는이쌤 WOONGKEY ENGLISH;${escVcf(cls)}`,
           `TEL;TYPE=CELL,VOICE:${sp}`,
           `NOTE;CHARSET=UTF-8:${escVcf(`${note} [학생]`)}`,
           `CATEGORIES;CHARSET=UTF-8:입시는이쌤,${escVcf(cls)}`,
@@ -377,7 +377,7 @@ export function downloadVCard(
           "VERSION:3.0",
           `FN;CHARSET=UTF-8:${escVcf(fn)}`,
           `N;CHARSET=UTF-8:${escVcf(fn)};;;;`,
-          `ORG;CHARSET=UTF-8:입시는이쌤 WK ENGLISH;${escVcf(cls)}`,
+          `ORG;CHARSET=UTF-8:입시는이쌤 WOONGKEY ENGLISH;${escVcf(cls)}`,
           `TEL;TYPE=CELL,VOICE:${pp}`,
           `NOTE;CHARSET=UTF-8:${escVcf(`${note} [학부모]`)}`,
           `CATEGORIES;CHARSET=UTF-8:입시는이쌤,${escVcf(cls)}`,
@@ -924,7 +924,7 @@ export function buildAutoWeeklyFeedback(params: {
       : `1차 ${rec.vocab_score}점 (재시 미완료)`;
 
   const lines = [
-    `[입시는이쌤 · WK ENGLISH] ${studentName} 학생 ${weekLabel} 클리닉 피드백`,
+    `[입시는이쌤 · WOONGKEY ENGLISH] ${studentName} 학생 ${weekLabel} 클리닉 피드백`,
     ``,
     `■ ${weekLabel} 학습 현황 (${className})`,
     `• 출결: ${ATTENDANCE_META[rec.attendance].label} (${mNum}월 누적 ${mStats.attended}회 출석${attendanceStreak >= 2 ? ` · ${attendanceStreak}연속` : ""})`,

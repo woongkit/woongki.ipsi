@@ -85,6 +85,14 @@ export async function POST(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 30, // 30일
       path: "/",
     });
+    for (const name of ["admin_auth", "admin_role", "admin_role_ui"]) {
+      response.cookies.set(name, "", {
+        httpOnly: name !== "admin_role_ui",
+        sameSite: "lax",
+        maxAge: 0,
+        path: "/",
+      });
+    }
     return response;
 
   } catch {

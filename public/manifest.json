@@ -1,7 +1,7 @@
 {
-  "name": "WK ENGLISH",
-  "short_name": "WK ENGLISH",
-  "description": "입시는이쌤 WK ENGLISH 김웅기T 영어 학습 플랫폼",
+  "name": "WOONGKEY ENGLISH",
+  "short_name": "WOONGKEY ENGLISH",
+  "description": "입시는이쌤 WOONGKEY ENGLISH 김웅기T 영어 학습 플랫폼",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",

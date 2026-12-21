@@ -3,7 +3,7 @@ import { OMR_EXAM_SETS } from "@/lib/omr-sets";
 import { OmrClient, type PublicOmrExamSet } from "./OmrClient";
 
 export const metadata: Metadata = {
-  title: "WK ENGLISH · 실시간 웹 OMR 제출",
+  title: "WOONGKEY ENGLISH · 실시간 웹 OMR 제출",
   description: "로그인 없이 이름·반 선택 후 OMR 답안을 즉시 제출하고 채점 결과를 확인합니다.",
 };
 

@@ -8,7 +8,7 @@ interface WkBrandMarkProps {
 }
 
 /**
- * WK ENGLISH geometric honeycomb / triad emblem inspired by the
+ * WOONGKEY ENGLISH geometric honeycomb / triad emblem inspired by the
  * obsidian-black monochrome Bento reference system.
  */
 export function WkBrandMark({
@@ -74,7 +74,7 @@ export function WkWordmark({
             compact ? "text-[13px]" : "text-[14px]"
           } ${textMain}`}
         >
-          WK
+          WOONGKEY
         </span>
         <span
           className={`font-bold tracking-[0.14em] uppercase ${

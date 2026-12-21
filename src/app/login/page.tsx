@@ -82,7 +82,7 @@ export default function LoginPage() {
       <header className="w-full h-[64px] bg-[#111113] text-white flex items-center">
         <div className="jp-container flex items-center justify-between">
           <Link href="/" className="wk-display text-[20px] font-bold tracking-[-0.5px]">
-            WK ENGLISH
+            WOONGKEY ENGLISH
           </Link>
           <Link
             href="/admin/login"

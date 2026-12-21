@@ -23,7 +23,7 @@ export function SiteNav({ active }: { active?: ActivePage }) {
           href="/"
           className="wk-display text-[20px] leading-[24px] font-bold tracking-[-0.5px] text-white whitespace-nowrap"
         >
-          WK ENGLISH
+          WOONGKEY ENGLISH
         </Link>
 
         {/* Swiss Editorial Underlined Nav */}

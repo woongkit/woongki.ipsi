@@ -21,7 +21,10 @@ export default async function HomePage() {
   let loggedStudentName: string | null = null;
   let loggedStudentRealName: string | null = null;
   let loggedStudentClass: string | null = null;
-  if (studentId && studentId !== "__admin__") {
+  if (studentId === "__admin__" || adminAuth === "1") {
+    loggedStudentName = adminRole === "assistant" ? "조교T" : "김웅기T";
+    loggedStudentRealName = loggedStudentName;
+  } else if (studentId) {
     const { data: st } = await supabase
       .from("students")
       .select("name, nickname, class_name")
@@ -32,9 +35,6 @@ export default async function HomePage() {
       loggedStudentRealName = st.name;
       loggedStudentClass = st.class_name || null;
     }
-  } else if (studentId === "__admin__" || adminAuth) {
-    loggedStudentName = adminRole === "assistant" ? "조교T" : "김웅기T";
-    loggedStudentRealName = loggedStudentName;
   }
 
   const { data: pinnedNotices } = await supabase
@@ -135,7 +135,7 @@ export default async function HomePage() {
             )}
 
             <div className="overflow-hidden w-full">
-              <h1 className="jp-hero-wordmark">WK ENGLISH</h1>
+              <h1 className="jp-hero-wordmark">WOONGKEY ENGLISH</h1>
             </div>
 
             <p className="mt-10 sm:mt-16 max-w-[780px] jp-display-title">

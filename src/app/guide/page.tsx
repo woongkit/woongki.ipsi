@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { GuideCard } from "./GuideCard";
 
 export const metadata: Metadata = {
-  title: "WK ENGLISH · 사이트 사용법 안내",
+  title: "WOONGKEY ENGLISH · 사이트 사용법 안내",
   description: "입시는이쌤 김웅기T 고등부 영어 학습 포털 — 학생 로그인, 실시간 OMR, 복습 영상·자료실, 학부모 모바일 리포트 이용 안내",
 };
 
@@ -15,7 +15,7 @@ export default function GuidePage() {
       <header className="sticky top-0 z-30 w-full h-[64px] bg-[#111113] text-white flex items-center">
         <div className="max-w-3xl w-full mx-auto px-5 flex items-center justify-between gap-3">
           <Link href="/" className="text-[19px] font-bold tracking-[-0.5px]">
-            WK ENGLISH
+            WOONGKEY ENGLISH
           </Link>
           <div className="flex items-center gap-3">
             <Link
@@ -42,7 +42,7 @@ export default function GuidePage() {
             USER GUIDE · STUDENT &amp; PARENT
           </p>
           <h1 className="text-[28px] sm:text-[36px] font-black tracking-[-0.03em] leading-tight">
-            WK ENGLISH 학습 포털 사용법
+            WOONGKEY ENGLISH 학습 포털 사용법
           </h1>
           <p className="text-[14px] text-[#52525B] mt-3 leading-relaxed">
             입시는이쌤 고등부 영어 김웅기T 학생·학부모님 전용 학습 포털 이용 안내입니다.

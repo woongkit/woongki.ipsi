@@ -160,7 +160,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       {/* ── Left 48px Obsidian Navigation Rail (1:1 Juice AI) ── */}
       <aside className="ja-rail print:hidden" aria-label="주 탐색">
         <div className="flex flex-col items-center gap-5 w-full">
-          <Link href="/admin" className="ja-rail-brand" title="WK ENGLISH">
+          <Link href="/admin" className="ja-rail-brand" title="WOONGKEY ENGLISH">
             WK
           </Link>
 
@@ -216,7 +216,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 <Link href="/admin" className="inline-flex items-baseline gap-3">
                   <span className="ja-wk-mark">WK</span>
                   <span className="text-[13px] font-bold tracking-[0.16em] text-[#08090A]">
-                    WK ENGLISH
+                    WOONGKEY ENGLISH
                   </span>
                 </Link>
                 <div className="flex items-center gap-2.5 text-[11px] text-[#666666] tracking-[0.04em] wk-nums">
@@ -283,7 +283,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
             {/* Editorial Serif Title Block */}
             <div className="px-5 sm:px-8 pt-4.5 pb-6 border-t border-[#EEEEEE] flex flex-wrap items-baseline justify-between gap-4">
-              <h1 className="ja-editorial-title">WK ENGLISH 고등부 학생관리 페이지</h1>
+              <h1 className="ja-editorial-title">WOONGKEY ENGLISH 고등부 학생관리 페이지</h1>
               <p className="text-[12px] font-medium text-[#666666] tracking-[0.01em]">
                 입시는이쌤 김웅기T · 교하1 · 심학1 · 심학2 · 심학3
               </p>

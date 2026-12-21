@@ -41,7 +41,7 @@ export function drawChart(
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 15px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("WK ENGLISH · 입시는이쌤 김웅기T", W / 2, 33);
+  ctx.fillText("WOONGKEY ENGLISH · 입시는이쌤 김웅기T", W / 2, 33);
 
   // 학생 이름
   ctx.textAlign = "left";
@@ -222,7 +222,7 @@ export function drawChart(
   ctx.font = "11px sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(
-    `${new Date().toLocaleDateString("ko-KR")} 생성 · WK ENGLISH`,
+    `${new Date().toLocaleDateString("ko-KR")} 생성 · WOONGKEY ENGLISH`,
     W / 2,
     H - 10
   );

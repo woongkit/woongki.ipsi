@@ -49,5 +49,12 @@ export async function POST(request: NextRequest) {
     maxAge,
     path: "/",
   });
+  // 이전 학생 테스트 세션 쿠키가 남아있지 않도록 관리자 세션으로 덮어씀
+  response.cookies.set("student_id", "__admin__", {
+    httpOnly: true,
+    sameSite: "lax",
+    maxAge,
+    path: "/",
+  });
   return response;
 }

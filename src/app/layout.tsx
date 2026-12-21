@@ -5,13 +5,13 @@ import { PWARegister } from "@/components/PWARegister";
 import { StudentActivityTracker } from "@/components/StudentActivityTracker";
 
 export const metadata: Metadata = {
-  title: "WK ENGLISH — 입시는이쌤 김웅기T 고등부 영어 학습 포털",
-  description: "WK ENGLISH · 입시는이쌤 김웅기T 영어 학습 관리 및 실시간 성적 분석 플랫폼",
+  title: "WOONGKEY ENGLISH — 입시는이쌤 김웅기T 고등부 영어 학습 포털",
+  description: "WOONGKEY ENGLISH · 입시는이쌤 김웅기T 영어 학습 관리 및 실시간 성적 분석 플랫폼",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "WK ENGLISH",
+    title: "WOONGKEY ENGLISH",
   },
   other: {
     "mobile-web-app-capable": "yes",
@@ -36,7 +36,7 @@ export default function RootLayout({
         <meta name="theme-color" content="#111113" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="WK ENGLISH" />
+        <meta name="apple-mobile-web-app-title" content="WOONGKEY ENGLISH" />
       </head>
       <body style={{ fontFamily: "'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" }}>
         <PWARegister />

@@ -104,7 +104,7 @@ function renderStudentContent(
 
   return `
     <div class="header">
-      <div class="logo-sub">WK ENGLISH · 입시는이쌤 김웅기T 영어 학습 플랫폼</div>
+      <div class="logo-sub">WOONGKEY ENGLISH · 입시는이쌤 김웅기T 영어 학습 플랫폼</div>
       <h1>${classLabel}${studentName} 학생 맞춤 오답 노트</h1>
       <p>생성일: ${today} · 총 ${items.length}문제 오답</p>
     </div>
@@ -506,7 +506,7 @@ export function buildSingleStudentText(
   }
 
   const lines: string[] = [
-    `[WK ENGLISH] ${classLabel}${studentName} 학생 맞춤 오답 노트 (객관식)`,
+    `[WOONGKEY ENGLISH] ${classLabel}${studentName} 학생 맞춤 오답 노트 (객관식)`,
     `생성일: ${today} · 총 ${items.length}문제 오답`,
     "",
     "====================================",

@@ -103,7 +103,7 @@ export function LevelTestClient() {
               {answeredCount} / {LEVEL_TEST_META.mcqCount}
             </span>
           ) : (
-            <span className="text-[11px] font-bold text-[#71717A]">WK ENGLISH</span>
+            <span className="text-[11px] font-bold text-[#71717A]">WOONGKEY ENGLISH</span>
           )}
         </div>
         {step === "omr" && (

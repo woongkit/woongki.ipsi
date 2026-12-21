@@ -15,7 +15,7 @@ import { CIRCLED_NUMS, type OmrSubmissionRow } from "@/lib/omr-sets";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "WK ENGLISH · 학부모 학습 리포트",
+  title: "WOONGKEY ENGLISH · 학부모 학습 리포트",
   description: "입시는이쌤 고등부 영어 김웅기T · 로그인 없이 확인하는 주간·누적 학습 리포트",
 };
 
@@ -223,7 +223,7 @@ export default async function ParentMobileReportPage({
                 WK
               </span>
               <span className="text-[12px] font-bold tracking-[0.14em] text-white/90">
-                WK ENGLISH
+                WOONGKEY ENGLISH
               </span>
             </div>
             <span className="text-[11px] font-semibold text-white/65 tabular-nums">
@@ -612,7 +612,7 @@ export default async function ParentMobileReportPage({
         {/* Footer */}
         <footer className="bg-[#111113] text-white/70 px-5 py-5 text-[11.5px] space-y-1">
           <p className="font-bold text-white">
-            입시는이쌤 고등부 영어 · WK ENGLISH 김웅기T
+            입시는이쌤 고등부 영어 · WOONGKEY ENGLISH 김웅기T
           </p>
           <p>
             궁금하신 점이나 상담 요청은 언제든 선생님 번호로 편하게 회신해 주세요.

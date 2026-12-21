@@ -3,7 +3,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { VocabCheckClient, type PublicVocabSession } from "./VocabCheckClient";
 
 export const metadata: Metadata = {
-  title: "WK ENGLISH · 단어 오답 번호 입력",
+  title: "WOONGKEY ENGLISH · 단어 오답 번호 입력",
   description: "로그인 없이 단어시험에서 틀린 문항 번호만 빠르게 기록합니다.",
 };
 

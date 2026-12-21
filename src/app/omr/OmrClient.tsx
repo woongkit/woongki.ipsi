@@ -250,7 +250,7 @@ export function OmrClient({
             </span>
           ) : (
             <span className="text-[11px] font-bold text-[#71717A] shrink-0">
-              WK ENGLISH
+              WOONGKEY ENGLISH
             </span>
           )}
         </div>

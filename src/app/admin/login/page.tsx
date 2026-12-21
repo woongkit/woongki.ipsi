@@ -130,7 +130,7 @@ export default function AdminLoginPage() {
             <Link href="/" className="inline-flex items-baseline gap-3">
               <span className="ja-wk-mark">WK</span>
               <span className="text-[12.5px] font-bold tracking-[0.16em] text-[#08090A]">
-                WK ENGLISH
+                WOONGKEY ENGLISH
               </span>
             </Link>
             <h1 className="ja-editorial-title mt-4 !text-[24px]">관리자 · 조교 로그인</h1>
