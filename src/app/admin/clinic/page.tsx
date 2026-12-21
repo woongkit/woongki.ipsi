@@ -223,7 +223,7 @@ export default function AdminClinicHubPage() {
     }
     return {
       vocab_score: 95,
-      homework_status: "done",
+      homework_status: recordDate === "2026-12-21" ? "none" : "done",
       clinic_grade: "A",
       weekend_summon: false,
       weekend_completed: false,
@@ -241,7 +241,11 @@ export default function AdminClinicHubPage() {
         patch.clinic_grade !== undefined)
     ) {
       next.weekend_summon =
-        next.vocab_score < 90 || next.homework_status !== "done" || next.clinic_grade === "C";
+        next.vocab_score < 90 ||
+        next.homework_status === "partial" ||
+        next.homework_status === "missing" ||
+        next.clinic_grade === "C" ||
+        next.clinic_grade === "incomplete";
     }
     setClinicDrafts((d) => ({ ...d, [studentId]: next }));
   }
@@ -546,7 +550,7 @@ export default function AdminClinicHubPage() {
                             }
                             className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${HOMEWORK_META[d.homework_status].badgeCls}`}
                           >
-                            {(["done", "partial", "missing"] as HomeworkStatus[]).map((hw) => (
+                            {(["done", "partial", "missing", "none"] as HomeworkStatus[]).map((hw) => (
                               <option key={hw} value={hw}>
                                 과제 · {HOMEWORK_META[hw].label}
                               </option>
@@ -562,9 +566,9 @@ export default function AdminClinicHubPage() {
                             }
                             className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold ${CLINIC_GRADE_META[d.clinic_grade].badgeCls}`}
                           >
-                            {(["A", "B", "C"] as ClinicGrade[]).map((g) => (
+                            {(["A", "B", "C", "incomplete"] as ClinicGrade[]).map((g) => (
                               <option key={g} value={g}>
-                                클리닉 {g} ({CLINIC_GRADE_META[g].desc})
+                                클리닉 {CLINIC_GRADE_META[g].shortLabel} ({CLINIC_GRADE_META[g].desc})
                               </option>
                             ))}
                           </select>

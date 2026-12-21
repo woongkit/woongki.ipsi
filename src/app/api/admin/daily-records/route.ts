@@ -87,8 +87,10 @@ export async function POST(req: NextRequest) {
     retest_reason !== undefined ? String(retest_reason).trim() : existing?.retest_reason ?? "";
   const autoSummon =
     finalAttendance === "absent" ||
-    finalHw !== "done" ||
+    finalHw === "partial" ||
+    finalHw === "missing" ||
     finalGrade === "C" ||
+    finalGrade === "incomplete" ||
     (finalRetestReq && !finalRetestDone);
 
   const payload = {

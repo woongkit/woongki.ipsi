@@ -8,6 +8,8 @@ import {
   buildAutoWeeklyFeedback,
   CLINIC_FEEDBACK_START_DATE,
   CLINIC_GRADE_META,
+  formatClinicGradeLabel,
+  formatClinicGradeShort,
   HOMEWORK_META,
   isVocabNotTaken,
   type DailyRecord,
@@ -49,7 +51,7 @@ const DEMO_RECORDS: DailyRecord[] = [
     week_label: "12월 4주차",
     attendance: "present",
     vocab_score: 96,
-    homework_status: "done",
+    homework_status: "none",
     clinic_grade: "A",
     retest_required: false,
     retest_score: null,
@@ -315,10 +317,14 @@ export default async function ParentMobileReportPage({
           </div>
 
           <div className="p-4 border-r border-[#E9EBEF]">
-            <p className="text-[11px] font-bold text-[#71717A]">과제 · 클리닉 등급</p>
-            <p className="text-[20px] font-black text-[#111113] mt-1">
+            <p className="text-[11px] font-bold text-[#71717A]">과제 · 클리닉</p>
+            <p className="text-[19px] font-black text-[#111113] mt-1">
               {latestRec
-                ? `${HOMEWORK_META[latestRec.homework_status].label} · ${latestRec.clinic_grade}등급`
+                ? `${
+                    latestRec.homework_status === "none"
+                      ? "과제 없음"
+                      : HOMEWORK_META[latestRec.homework_status].label
+                  } · ${formatClinicGradeLabel(latestRec.clinic_grade)}`
                 : "-"}
             </p>
             <p className="text-[11px] text-[#52525B] mt-0.5">
@@ -660,7 +666,7 @@ export default async function ParentMobileReportPage({
                             {rec.record_date.slice(5).replace("-", "/")}
                           </p>
                           <p className="text-[10px] font-semibold text-[#71717A]">
-                            클리닉 {rec.clinic_grade}
+                            클리닉 {formatClinicGradeShort(rec.clinic_grade)}
                           </p>
                         </div>
                       </div>
@@ -726,7 +732,13 @@ export default async function ParentMobileReportPage({
                                     : ""
                                 }`}
                           </span>
-                          <span className="px-1.5 py-0.5 bg-[#F4F4F5] text-[#3F3F46]">
+                          <span
+                            className={`px-1.5 py-0.5 ${
+                              rec.homework_status === "none"
+                                ? "bg-[#F4F4F5] text-[#71717A]"
+                                : "bg-[#F4F4F5] text-[#3F3F46]"
+                            }`}
+                          >
                             과제 {HOMEWORK_META[rec.homework_status].label}
                           </span>
                           <span
@@ -735,10 +747,12 @@ export default async function ParentMobileReportPage({
                                 ? "bg-[#111113] text-white"
                                 : rec.clinic_grade === "B"
                                 ? "bg-[#F4F4F5] text-[#111113]"
+                                : rec.clinic_grade === "incomplete"
+                                ? "bg-[#FBF5EC] text-[#92400E]"
                                 : "bg-[#FCF2F1] text-[#DC2626]"
                             }`}
                           >
-                            클리닉 {rec.clinic_grade}
+                            클리닉 {formatClinicGradeShort(rec.clinic_grade)}
                           </span>
                         </div>
                       </div>

@@ -2,8 +2,8 @@ import * as XLSX from "xlsx";
 import { getClassDef, normalizeClassName, WK_CLASSES } from "./classes";
 
 export type AttendanceStatus = "present" | "late" | "absent" | "early_leave";
-export type HomeworkStatus = "done" | "partial" | "missing";
-export type ClinicGrade = "A" | "B" | "C";
+export type HomeworkStatus = "done" | "partial" | "missing" | "none";
+export type ClinicGrade = "A" | "B" | "C" | "incomplete";
 
 export interface DailyRecord {
   id: string;
@@ -93,16 +93,26 @@ export const HOMEWORK_META: Record<HomeworkStatus, { label: string; badgeCls: st
   done: { label: "완료", badgeCls: "bg-slate-50 text-slate-800 border-slate-200" },
   partial: { label: "미흡", badgeCls: "bg-amber-50 text-amber-700 border-amber-200" },
   missing: { label: "미제출", badgeCls: "bg-rose-50 text-rose-700 border-rose-200" },
+  none: { label: "없음", badgeCls: "bg-zinc-50 text-zinc-500 border-zinc-200" },
 };
 
 export const CLINIC_GRADE_META: Record<
   ClinicGrade,
-  { label: string; desc: string; badgeCls: string }
+  { label: string; shortLabel: string; desc: string; badgeCls: string }
 > = {
-  A: { label: "A", desc: "우수", badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  B: { label: "B", desc: "양호", badgeCls: "bg-slate-100 text-slate-800 border-slate-200" },
-  C: { label: "C", desc: "미흡·보충", badgeCls: "bg-rose-50 text-rose-700 border-rose-200" },
+  A: { label: "A등급", shortLabel: "A", desc: "우수", badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  B: { label: "B등급", shortLabel: "B", desc: "양호", badgeCls: "bg-slate-100 text-slate-800 border-slate-200" },
+  C: { label: "C등급", shortLabel: "C", desc: "미흡·보충", badgeCls: "bg-rose-50 text-rose-700 border-rose-200" },
+  incomplete: { label: "미완료", shortLabel: "미완료", desc: "보충 필요", badgeCls: "bg-amber-50 text-amber-800 border-amber-300" },
 };
+
+export function formatClinicGradeLabel(grade: ClinicGrade): string {
+  return CLINIC_GRADE_META[grade]?.label || grade;
+}
+
+export function formatClinicGradeShort(grade: ClinicGrade): string {
+  return CLINIC_GRADE_META[grade]?.shortLabel || grade;
+}
 
 export function formatKoreanPhone(raw?: string | null): string {
   const digits = (raw || "").replace(/\D/g, "");
@@ -461,7 +471,10 @@ function pickVariant<T>(options: T[], seed: number, salt: number): T {
 }
 
 function clinicRank(g: ClinicGrade): number {
-  return g === "A" ? 3 : g === "B" ? 2 : 1;
+  if (g === "A") return 3;
+  if (g === "B") return 2;
+  if (g === "C") return 1;
+  return 0; // incomplete
 }
 
 export function buildAutoWeeklyFeedback(params: {
@@ -560,15 +573,19 @@ export function buildAutoWeeklyFeedback(params: {
     else break;
   }
 
+  const validHomeworkHistory = upToCurrent.filter((r) => r.homework_status !== "none");
+  const prevValidHomework =
+    [...prevRecords].reverse().find((r) => r.homework_status !== "none") || null;
+
   let homeworkStreak = 0;
-  for (let i = upToCurrent.length - 1; i >= 0; i--) {
-    if (upToCurrent[i].homework_status === "done") homeworkStreak += 1;
+  for (let i = validHomeworkHistory.length - 1; i >= 0; i--) {
+    if (validHomeworkHistory[i].homework_status === "done") homeworkStreak += 1;
     else break;
   }
 
   let homeworkWeakStreak = 0;
-  for (let i = upToCurrent.length - 1; i >= 0; i--) {
-    if (upToCurrent[i].homework_status !== "done") homeworkWeakStreak += 1;
+  for (let i = validHomeworkHistory.length - 1; i >= 0; i--) {
+    if (validHomeworkHistory[i].homework_status !== "done") homeworkWeakStreak += 1;
     else break;
   }
 
@@ -616,7 +633,9 @@ export function buildAutoWeeklyFeedback(params: {
   if (vocabPassStreak >= 2) trendTags.push(`단어1차통과 ${vocabPassStreak}연속`);
   if (vocabDelta !== null && vocabDelta >= 5) trendTags.push(`단어 +${vocabDelta}점 상승`);
   if (prev && clinicRank(rec.clinic_grade) > clinicRank(prev.clinic_grade)) {
-    trendTags.push(`클리닉 ${prev.clinic_grade}→${rec.clinic_grade} 상승`);
+    trendTags.push(
+      `클리닉 ${formatClinicGradeShort(prev.clinic_grade)}→${formatClinicGradeShort(rec.clinic_grade)} 상승`
+    );
   } else if (clinicAStreak >= 2) {
     trendTags.push(`클리닉 A ${clinicAStreak}연속`);
   }
@@ -688,7 +707,9 @@ export function buildAutoWeeklyFeedback(params: {
     );
   }
 
-  if (rec.homework_status === "done") {
+  if (rec.homework_status === "none") {
+    attParts.push(`금일은 별도 사전 과제 없이 현장 수업과 실전 점검에 집중했습니다.`);
+  } else if (rec.homework_status === "done") {
     if (homeworkStreak >= 3) {
       attParts.push(
         pickVariant(
@@ -713,7 +734,7 @@ export function buildAutoWeeklyFeedback(params: {
           2
         )
       );
-    } else if (prev && prev.homework_status !== "done") {
+    } else if (prevValidHomework && prevValidHomework.homework_status !== "done") {
       attParts.push(
         pickVariant(
           [
@@ -855,7 +876,7 @@ export function buildAutoWeeklyFeedback(params: {
       );
     } else if (prevGrade && clinicRank("A") > clinicRank(prevGrade)) {
       diagParts.push(
-        `영역별 클리닉 성취도가 직전 [${prevGrade}등급]에서 금일 [A등급 · 우수]으로 올라서며 오답 근거 파악 정확도가 눈에 띄게 좋아졌습니다.`
+        `영역별 클리닉 성취도가 직전 [${formatClinicGradeLabel(prevGrade)}]에서 금일 [A등급 · 우수]으로 올라서며 오답 근거 파악 정확도가 눈에 띄게 좋아졌습니다.`
       );
     } else {
       diagParts.push(
@@ -870,9 +891,9 @@ export function buildAutoWeeklyFeedback(params: {
       );
     }
   } else if (rec.clinic_grade === "B") {
-    if (prevGrade === "C") {
+    if (prevGrade === "C" || prevGrade === "incomplete") {
       diagParts.push(
-        `클리닉 성취도가 지난 [${prevGrade}등급]에서 금일 [B등급 · 양호]으로 한 단계 상승하며 기본 문항 안정감이 좋아지고 있습니다.`
+        `클리닉 성취도가 지난 [${formatClinicGradeLabel(prevGrade)}]에서 금일 [B등급 · 양호]으로 상승하며 기본 문항 안정감이 좋아지고 있습니다.`
       );
     } else if (prevGrade === "A") {
       diagParts.push(
@@ -890,6 +911,12 @@ export function buildAutoWeeklyFeedback(params: {
         )
       );
     }
+  } else if (rec.clinic_grade === "incomplete") {
+    diagParts.push(
+      prevGrade === "incomplete"
+        ? `클리닉이 직전에 이어 금일도 [미완료] 상태여서, 미진한 오답 정리와 구문 점검을 추가 보충 시간까지 반드시 마무리하도록 밀착 관리합니다.`
+        : `금일 클리닉은 시간 내 [미완료] 상태여서, 남은 분량과 오답 정리는 추가 보충 점검을 통해 끝까지 마무리하도록 지도하겠습니다.`
+    );
   } else {
     diagParts.push(
       prevGrade === "C"
@@ -920,7 +947,9 @@ export function buildAutoWeeklyFeedback(params: {
   const needsMakeup =
     rec.weekend_summon ||
     rec.clinic_grade === "C" ||
-    rec.homework_status !== "done" ||
+    rec.clinic_grade === "incomplete" ||
+    rec.homework_status === "partial" ||
+    rec.homework_status === "missing" ||
     (!vocabSkipped && rec.retest_required && !rec.retest_completed) ||
     rec.attendance === "absent";
 
@@ -1013,13 +1042,19 @@ export function buildAutoWeeklyFeedback(params: {
       ]
     : [];
 
+  const hwLabel =
+    rec.homework_status === "none"
+      ? "없음"
+      : `${HOMEWORK_META[rec.homework_status].label}${homeworkStreak >= 2 ? ` (${homeworkStreak}연속)` : ""}`;
+  const clinicLabel = `${formatClinicGradeLabel(rec.clinic_grade)} (${CLINIC_GRADE_META[rec.clinic_grade].desc})`;
+
   const lines = [
     `[입시는이쌤 · WOONGKEY ENGLISH] ${studentName} 학생 ${weekLabel} 클리닉 피드백`,
     ``,
     `■ ${weekLabel} 학습 현황 (${className})`,
     `• 출결: ${ATTENDANCE_META[rec.attendance].label} (${mNum}월 누적 ${mStats.attended}회 출석${attendanceStreak >= 2 ? ` · ${attendanceStreak}연속` : ""})`,
     `• 단어: ${vocabLine}`,
-    `• 과제: ${HOMEWORK_META[rec.homework_status].label}${homeworkStreak >= 2 ? ` (${homeworkStreak}연속)` : ""} / 클리닉: ${rec.clinic_grade}등급 (${CLINIC_GRADE_META[rec.clinic_grade].desc})`,
+    `• 과제: ${hwLabel} / 클리닉: ${clinicLabel}`,
     ...omrLines,
     ``,
     `■ 담당 강사 클리닉 피드백`,
