@@ -118,6 +118,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const rationaleByNum = new Map(
+      examSet.questions.map((q) => [q.num, q.rationale || ""])
+    );
+    const detailedResults = graded.questionResults.map((r) => ({
+      ...r,
+      rationale: rationaleByNum.get(r.num) || "",
+    }));
+
     return NextResponse.json({
       ok: true,
       id: data.id,
@@ -132,6 +140,7 @@ export async function POST(request: NextRequest) {
       maxScore: graded.maxScore,
       percentage: graded.percentage,
       wrongNumbers: graded.wrongNumbers,
+      questionResults: detailedResults,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "제출 중 오류가 발생했습니다.";

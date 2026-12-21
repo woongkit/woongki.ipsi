@@ -7,8 +7,9 @@ import {
   CheckCircle2,
   ChevronLeft,
   RotateCcw,
+  XCircle,
 } from "lucide-react";
-import { OMR_CLASS_OPTIONS, type OmrClassId } from "@/lib/omr-sets";
+import { CIRCLED_NUMS, OMR_CLASS_OPTIONS, type OmrClassId } from "@/lib/omr-sets";
 
 export interface PublicOmrQuestion {
   num: number;
@@ -32,6 +33,19 @@ export interface PublicOmrExamSet {
   questions: PublicOmrQuestion[];
 }
 
+interface DetailedQuestionResult {
+  num: number;
+  studentAnswer: number | null;
+  correctAnswer: number;
+  isCorrect: boolean;
+  points: number;
+  type: string;
+  source?: string;
+  unit?: string;
+  day?: string;
+  rationale?: string;
+}
+
 interface SubmitReceipt {
   id: string;
   submittedAt: string;
@@ -45,6 +59,7 @@ interface SubmitReceipt {
   maxScore: number;
   percentage: number;
   wrongNumbers: number[];
+  questionResults?: DetailedQuestionResult[];
 }
 
 export function OmrClient({
@@ -80,6 +95,8 @@ export function OmrClient({
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<SubmitReceipt | null>(null);
+  const [reviewFilter, setReviewFilter] = useState<"all" | "wrong">("all");
+  const [showRationale, setShowRationale] = useState(true);
 
   const activeExam = useMemo(
     () => examSets.find((s) => s.key === selectedExamKey) || examSets[0],
@@ -213,6 +230,7 @@ export function OmrClient({
         throw new Error(data?.error || "제출에 실패했습니다.");
       }
       setReceipt(data as SubmitReceipt);
+      setReviewFilter("all");
       setStep("done");
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: unknown) {
@@ -619,9 +637,128 @@ export function OmrClient({
                 </div>
               )}
               <p className="text-[11.5px] text-[#71717A] mt-3">
-                틀린 문항 번호를 시험지에 표시해 두세요. 선생님 해설 수업에서 오답률 상위 문항을 함께 풀이합니다.
+                아래에서 문항별 정답과 핵심 해설을 바로 확인할 수 있습니다. 틀린 문항 번호를 시험지에 표시해 두세요.
               </p>
             </div>
+
+            {/* Instant Answer Key & Question-by-Question Review */}
+            {receipt.questionResults && receipt.questionResults.length > 0 && (() => {
+              const rows =
+                reviewFilter === "wrong"
+                  ? receipt.questionResults.filter((r) => !r.isCorrect)
+                  : receipt.questionResults;
+
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
+                    <h2 className="text-[15px] font-black tracking-tight">
+                      문항별 정답 확인
+                    </h2>
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setReviewFilter("all")}
+                        className={`px-2.5 py-1 border transition-colors cursor-pointer ${
+                          reviewFilter === "all"
+                            ? "bg-[#111113] text-white border-[#111113]"
+                            : "bg-white text-[#52525B] border-[#D4D4D8] hover:border-[#111113]"
+                        }`}
+                      >
+                        전체 ({receipt.questionResults.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReviewFilter("wrong")}
+                        className={`px-2.5 py-1 border transition-colors cursor-pointer ${
+                          reviewFilter === "wrong"
+                            ? "bg-[#DC2626] text-white border-[#DC2626]"
+                            : "bg-white text-[#52525B] border-[#D4D4D8] hover:border-[#111113]"
+                        }`}
+                      >
+                        오답만 ({receipt.wrongCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowRationale((v) => !v)}
+                        className="px-2.5 py-1 border border-[#D4D4D8] bg-[#FAFAFB] text-[#52525B] hover:border-[#111113] cursor-pointer"
+                      >
+                        {showRationale ? "해설 숨기기" : "해설 보기"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {rows.length === 0 ? (
+                    <div className="py-8 text-center text-[13px] font-bold text-[#166534] bg-[#EDF5F1]/60 border border-[#BBF7D0]">
+                      오답 문항이 없습니다! 전 문항 정답입니다.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#E4E4E7] border-b border-[#E4E4E7]">
+                      {rows.map((r) => (
+                        <div
+                          key={r.num}
+                          className={`py-3.5 px-2.5 space-y-1.5 ${
+                            r.isCorrect ? "bg-white" : "bg-[#FCF2F1]/55"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 tabular-nums">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {r.isCorrect ? (
+                                <CheckCircle2 className="w-4 h-4 text-[#166534] shrink-0" />
+                              ) : (
+                                <XCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
+                              )}
+                              <span className="text-[14.5px] font-black text-[#111113]">
+                                {String(r.num).padStart(2, "0")}번
+                              </span>
+                              {r.points > 1 && (
+                                <span className="text-[10.5px] font-bold px-1.5 py-0.5 bg-[#F4F4F5] text-[#52525B]">
+                                  {r.points}점
+                                </span>
+                              )}
+                              <span className="text-[12px] font-semibold text-[#52525B] truncate">
+                                {r.type}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 text-[13px] font-black">
+                              {r.isCorrect ? (
+                                <span className="px-2 py-0.5 bg-[#EDF5F1] text-[#166534]">
+                                  정답 {CIRCLED_NUMS[r.correctAnswer] || r.correctAnswer}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span className="text-[#71717A] text-[12px] font-bold">
+                                    내 답{" "}
+                                    <span className="text-[#DC2626]">
+                                      {r.studentAnswer ? CIRCLED_NUMS[r.studentAnswer] || r.studentAnswer : "미응답"}
+                                    </span>
+                                  </span>
+                                  <span className="text-[#A1A1AA]">→</span>
+                                  <span className="px-2 py-0.5 bg-[#111113] text-white">
+                                    정답 {CIRCLED_NUMS[r.correctAnswer] || r.correctAnswer}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {showRationale && (r.rationale || r.source) && (
+                            <p className="pl-6 text-[12px] text-[#3F3F46] leading-relaxed">
+                              {r.source && (
+                                <span className="font-bold text-[#71717A] mr-1.5">
+                                  [{r.source}]
+                                </span>
+                              )}
+                              {r.rationale}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <button
               type="button"
