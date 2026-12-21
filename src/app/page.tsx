@@ -134,8 +134,12 @@ export default async function HomePage() {
               </div>
             )}
 
-            <div className="overflow-hidden w-full">
-              <h1 className="jp-hero-wordmark">WOONGKEY ENGLISH</h1>
+            <div className="w-full">
+              <h1 className="jp-hero-wordmark">
+                WOONGKEY
+                <br />
+                ENGLISH
+              </h1>
             </div>
 
             <p className="mt-10 sm:mt-16 max-w-[780px] jp-display-title">

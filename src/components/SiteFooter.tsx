@@ -5,11 +5,12 @@ export function SiteFooter() {
     <footer className="w-full bg-[#111113] text-white pt-16 sm:pt-20 pb-12 mt-20">
       <div className="jp-container">
         {/* Giant Architectural Footer Wordmark */}
-        <div
-          className="flex items-center gap-3 sm:gap-5 overflow-hidden"
-          aria-hidden="true"
-        >
-          <div className="jp-footer-giant">WOONGKEY ENGLISH</div>
+        <div className="w-full" aria-hidden="true">
+          <div className="jp-footer-giant">
+            WOONGKEY
+            <br />
+            ENGLISH
+          </div>
         </div>
 
         {/* Footer Bottom Bar */}
