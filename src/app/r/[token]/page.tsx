@@ -10,6 +10,7 @@ import {
   CLINIC_GRADE_META,
   formatClinicGradeLabel,
   formatClinicGradeShort,
+  formatKoreanShortDate,
   HOMEWORK_META,
   isVocabNotTaken,
   type DailyRecord,
@@ -193,6 +194,18 @@ export default async function ParentMobileReportPage({
   const latestRec = clinicRecordsDesc[0] || null;
   const latestWeekLabel = latestRec?.week_label || "최근 학습";
   const latestVocabSkipped = isVocabNotTaken(latestRec);
+  const latestRetestDateStr =
+    latestRec && !latestVocabSkipped && latestRec.vocab_score < 90 && !latestRec.retest_completed
+      ? formatKoreanShortDate(latestRec.retest_date)
+      : "";
+  const latestMakeupDateStr =
+    latestRec &&
+    !latestRec.weekend_completed &&
+    (latestRec.clinic_grade === "incomplete" ||
+      latestRec.clinic_grade === "C" ||
+      latestRec.weekend_summon)
+      ? formatKoreanShortDate(latestRec.makeup_date)
+      : "";
 
   const omrAnalytics = buildStudentOmrAnalytics({
     studentName: student.name,
@@ -310,6 +323,8 @@ export default async function ParentMobileReportPage({
             <p className="text-[11px] text-[#52525B] mt-0.5">
               {latestVocabSkipped
                 ? "수요일 Day 1–6 (2배) 응시"
+                : latestRetestDateStr
+                ? `재시험 예정 ${latestRetestDateStr}`
                 : fb.stats.avgVocab !== null
                 ? `평균 ${fb.stats.avgVocab}점 (통과 90점)`
                 : "90점 이상 1차 통과"}
@@ -328,7 +343,9 @@ export default async function ParentMobileReportPage({
                 : "-"}
             </p>
             <p className="text-[11px] text-[#52525B] mt-0.5">
-              {latestRec
+              {latestMakeupDateStr
+                ? `${latestMakeupDateStr} 보충 예정`
+                : latestRec
                 ? `클리닉 ${CLINIC_GRADE_META[latestRec.clinic_grade].desc}${
                     fb.stats.clinicAStreak >= 2 ? ` (${fb.stats.clinicAStreak}연속)` : ""
                   }`
@@ -384,22 +401,39 @@ export default async function ParentMobileReportPage({
                   <p className="text-[11.5px] font-black text-[#111113] mb-1">
                     출결 &amp; 과제 태도
                   </p>
-                  <p className="text-[#27272A]">{fb.attitude}</p>
+                  <p className="text-[#27272A] whitespace-pre-wrap">{fb.attitude}</p>
                 </div>
 
                 <div className="bg-[#FAFAFB] border-l-2 border-[#111113] px-4 py-3">
                   <p className="text-[11.5px] font-black text-[#111113] mb-1">
                     단어 · 미니모고 · 클리닉 진단
                   </p>
-                  <p className="text-[#27272A]">{fb.diagnosis}</p>
+                  <p className="text-[#27272A] whitespace-pre-wrap">{fb.diagnosis}</p>
                 </div>
 
                 <div className="bg-[#EDF5F1]/65 border-l-2 border-[#166534] px-4 py-3">
                   <p className="text-[11.5px] font-black text-[#166534] mb-1">
                     다음 회차 처방 &amp; 가정 협조
                   </p>
-                  <p className="text-[#1F2937]">{fb.prescription}</p>
+                  <p className="text-[#1F2937] whitespace-pre-wrap">{fb.prescription}</p>
                 </div>
+
+                {(latestRetestDateStr || latestMakeupDateStr) && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {latestRetestDateStr && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412] text-[12px] font-bold">
+                        <Calendar className="w-3.5 h-3.5" />
+                        단어 재시험 예정: {latestRetestDateStr}
+                      </span>
+                    )}
+                    {latestMakeupDateStr && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FBF5EC] border border-[#F3E2C7] text-[#92400E] text-[12px] font-bold">
+                        <Calendar className="w-3.5 h-3.5" />
+                        클리닉 보충 예정: {latestMakeupDateStr}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </section>

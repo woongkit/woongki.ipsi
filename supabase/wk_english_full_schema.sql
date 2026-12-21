@@ -192,12 +192,17 @@ CREATE TABLE IF NOT EXISTS public.daily_records (
   homework_status TEXT NOT NULL DEFAULT 'done' CHECK (homework_status IN ('done', 'partial', 'missing', 'none')),
   clinic_grade TEXT NOT NULL DEFAULT 'A' CHECK (clinic_grade IN ('A', 'B', 'C', 'incomplete')),
   retest_required BOOLEAN NOT NULL DEFAULT false,
+  retest_date DATE,
   retest_score INTEGER CHECK (retest_score IS NULL OR (retest_score >= 0 AND retest_score <= 100)),
   retest_completed BOOLEAN NOT NULL DEFAULT false,
   retest_reason TEXT DEFAULT '',
   weekend_summon BOOLEAN NOT NULL DEFAULT false,
+  makeup_date DATE,
   weekend_completed BOOLEAN NOT NULL DEFAULT false,
   memo TEXT DEFAULT '',
+  feedback_attitude TEXT,
+  feedback_diagnosis TEXT,
+  feedback_prescription TEXT,
   updated_at TIMESTAMPTZ DEFAULT now(),
   UNIQUE(student_id, record_date)
 );

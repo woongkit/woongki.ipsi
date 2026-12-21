@@ -16,12 +16,17 @@ export interface DailyRecord {
   homework_status: HomeworkStatus;
   clinic_grade: ClinicGrade;
   retest_required: boolean;
+  retest_date?: string | null;
   retest_score: number | null;
   retest_completed: boolean;
   retest_reason: string;
   weekend_summon: boolean;
+  makeup_date?: string | null;
   weekend_completed: boolean;
   memo: string;
+  feedback_attitude?: string | null;
+  feedback_diagnosis?: string | null;
+  feedback_prescription?: string | null;
   updated_at?: string;
 }
 
@@ -452,6 +457,16 @@ export function getShortExamLabel(examKey?: string | null, examTitle?: string | 
   return (examTitle || "실전 OMR").replace(/^\[[^\]]+\]\s*/, "").trim();
 }
 
+const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
+
+export function formatKoreanShortDate(isoDate?: string | null): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return "";
+  const [, mm, dd] = isoDate.split("-").map(Number);
+  const d = new Date(`${isoDate}T12:00:00+09:00`);
+  const day = WEEKDAYS_KO[d.getDay()] || "";
+  return `${mm}/${dd}(${day})`;
+}
+
 export function isVocabNotTaken(rec?: DailyRecord | null): boolean {
   if (!rec) return false;
   return /단어장\s*미구매|단어\s*미응시/.test(rec.memo || "");
@@ -488,6 +503,7 @@ export function buildAutoWeeklyFeedback(params: {
   variantOffset?: number;
   reportUrl?: string;
   omrSummary?: FeedbackOmrSummary | null;
+  ignoreCustomOverrides?: boolean;
 }): {
   attitude: string;
   diagnosis: string;
@@ -495,6 +511,7 @@ export function buildAutoWeeklyFeedback(params: {
   fullKakaoText: string;
   latest: DailyRecord | null;
   trendTags: string[];
+  isCustomEdited: boolean;
   stats: {
     attendanceStreak: number;
     homeworkStreak: number;
@@ -516,6 +533,7 @@ export function buildAutoWeeklyFeedback(params: {
     variantOffset = 0,
     reportUrl,
     omrSummary,
+    ignoreCustomOverrides = false,
   } = params;
 
   // 정규 클리닉 피드백은 baselineDate(2026-12-21) 회차부터 누적 시작 (이전 OT 출결 기록은 비교 대상에서 제외)
@@ -544,6 +562,7 @@ export function buildAutoWeeklyFeedback(params: {
       fullKakaoText: "",
       latest: null,
       trendTags: [],
+      isCustomEdited: false,
       stats: {
         attendanceStreak: 0,
         homeworkStreak: 0,
@@ -566,6 +585,9 @@ export function buildAutoWeeklyFeedback(params: {
   const prevRecords = upToCurrent.slice(0, -1);
   const prev = prevRecords[prevRecords.length - 1] || null;
   const vocabSkipped = isVocabNotTaken(rec);
+  const retestDateStr = formatKoreanShortDate(rec.retest_date);
+  const makeupDateStr = formatKoreanShortDate(rec.makeup_date);
+  const isRetestPending = !vocabSkipped && rec.attendance !== "absent" && rec.vocab_score < 90 && !rec.retest_completed;
 
   // Consecutive streaks (counting backward from `rec`)
   let attendanceStreak = 0;
@@ -853,10 +875,17 @@ export function buildAutoWeeklyFeedback(params: {
           );
         }
       } else {
+        const retestSchedulePhrase = retestDateStr
+          ? `${retestDateStr}에 단어 재시험을 진행할 예정입니다.`
+          : `단어 재시험 대상이며 현재 보완 진행 예정입니다.`;
         diagParts.push(
           vocabFailStreak >= 2
-            ? `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${rec.vocab_score}점)으로 재시험 대상이며, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
-            : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 단어 재시험 대상이며 현재 보완 진행 예정입니다.`
+            ? `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${rec.vocab_score}점)으로 ${
+                retestDateStr
+                  ? `${retestDateStr} 재시험을 진행하며`
+                  : `재시험 대상이며`
+              }, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
+            : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 ${retestSchedulePhrase}`
         );
       }
     }
@@ -915,14 +944,24 @@ export function buildAutoWeeklyFeedback(params: {
   } else if (rec.clinic_grade === "incomplete") {
     diagParts.push(
       prevGrade === "incomplete"
-        ? `클리닉이 직전에 이어 금일도 [미완료] 상태여서, 미진한 오답 정리와 구문 점검을 추가 보충 시간까지 반드시 마무리하도록 밀착 관리합니다.`
-        : `금일 클리닉은 시간 내 [미완료] 상태여서, 남은 분량과 오답 정리는 추가 보충 점검을 통해 끝까지 마무리하도록 지도하겠습니다.`
+        ? `클리닉이 직전에 이어 금일도 [미완료] 상태여서, ${
+            makeupDateStr ? `${makeupDateStr} 보충 일정에` : `추가 보충 시간까지`
+          } 미진한 오답 정리와 구문 점검을 반드시 마무리하도록 밀착 관리합니다.`
+        : `금일 클리닉은 시간 내 [미완료] 상태여서, ${
+            makeupDateStr
+              ? `${makeupDateStr} 보충 일정에 남은 분량과 오답 정리를 끝까지 마무리하도록 지도하겠습니다.`
+              : `남은 분량과 오답 정리는 추가 보충 점검을 통해 끝까지 마무리하도록 지도하겠습니다.`
+          }`
     );
   } else {
     diagParts.push(
       prevGrade === "C"
-        ? `클리닉 성취도가 직전에 이어 [C등급 · 미흡]으로 나타나, 취약 유형을 세분화해 1:1 추가 보충 점검을 집중 진행합니다.`
-        : `영역별 클리닉 성취도가 [C등급 · 미흡]으로 취약 문항에 대한 추가 보충 점검이 필요합니다.`
+        ? `클리닉 성취도가 직전에 이어 [C등급 · 미흡]으로 나타나, ${
+            makeupDateStr ? `${makeupDateStr} 보충 일정에` : `취약 유형을 세분화해`
+          } 1:1 추가 보충 점검을 집중 진행합니다.`
+        : `영역별 클리닉 성취도가 [C등급 · 미흡]으로 ${
+            makeupDateStr ? `${makeupDateStr} 추가 보충 점검을 진행할 예정입니다.` : `취약 문항에 대한 추가 보충 점검이 필요합니다.`
+          }`
     );
   }
 
@@ -972,16 +1011,46 @@ export function buildAutoWeeklyFeedback(params: {
         )
       );
     } else {
-      prescParts.push(
-        pickVariant(
-          [
-            `금요일 또는 토요일 오전 추가 의무 클리닉에서 미흡 항목을 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`,
-            `주중 발생한 학습 공백이 누적되지 않도록 금·토 추가 클리닉에서 끝까지 보완 점검하겠습니다.`,
-          ],
-          seed,
-          5
-        )
-      );
+      const hasClinicMakeup =
+        rec.clinic_grade === "incomplete" ||
+        rec.clinic_grade === "C" ||
+        rec.homework_status === "partial" ||
+        rec.homework_status === "missing" ||
+        rec.weekend_summon;
+      if (isRetestPending && retestDateStr && makeupDateStr) {
+        if (retestDateStr === makeupDateStr) {
+          prescParts.push(
+            `${makeupDateStr} 보충 일정에 단어 재시험과 미완료 클리닉 보완을 함께 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`
+          );
+        } else {
+          prescParts.push(
+            `${retestDateStr} 단어 재시험과 ${makeupDateStr} 클리닉 보충 일정을 통해 미흡 항목을 빈틈없이 마무리하도록 지도하겠습니다.`
+          );
+        }
+      } else if (makeupDateStr) {
+        prescParts.push(
+          `${makeupDateStr} 추가 보충 클리닉에서 미완료·미흡 항목을 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`
+        );
+      } else if (isRetestPending && retestDateStr && !hasClinicMakeup) {
+        prescParts.push(
+          `${retestDateStr} 단어 재시험에서 90점 이상 확실히 통과할 수 있도록 오답 어휘를 집중 점검하겠습니다.`
+        );
+      } else if (isRetestPending && retestDateStr) {
+        prescParts.push(
+          `${retestDateStr} 단어 재시험 및 추가 보충 클리닉에서 미흡 항목을 끝까지 보완 점검하겠습니다.`
+        );
+      } else {
+        prescParts.push(
+          pickVariant(
+            [
+              `금요일 또는 토요일 오전 추가 의무 클리닉에서 미흡 항목을 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`,
+              `주중 발생한 학습 공백이 누적되지 않도록 금·토 추가 클리닉에서 끝까지 보완 점검하겠습니다.`,
+            ],
+            seed,
+            5
+          )
+        );
+      }
     }
   } else if (vocabPassStreak >= 2 && homeworkStreak >= 2) {
     prescParts.push(
@@ -1020,9 +1089,22 @@ export function buildAutoWeeklyFeedback(params: {
     )
   );
 
-  const attitude = attParts.join(" ");
-  const diagnosis = diagParts.join(" ");
-  const prescription = prescParts.join(" ");
+  const autoAttitude = attParts.join(" ");
+  const autoDiagnosis = diagParts.join(" ");
+  const autoPrescription = prescParts.join(" ");
+
+  const hasCustomAttitude = !ignoreCustomOverrides && Boolean(rec.feedback_attitude?.trim());
+  const hasCustomDiagnosis = !ignoreCustomOverrides && Boolean(rec.feedback_diagnosis?.trim());
+  const hasCustomPrescription = !ignoreCustomOverrides && Boolean(rec.feedback_prescription?.trim());
+  const isCustomEdited = Boolean(
+    rec.feedback_attitude?.trim() ||
+      rec.feedback_diagnosis?.trim() ||
+      rec.feedback_prescription?.trim()
+  );
+
+  const attitude = hasCustomAttitude ? rec.feedback_attitude!.trim() : autoAttitude;
+  const diagnosis = hasCustomDiagnosis ? rec.feedback_diagnosis!.trim() : autoDiagnosis;
+  const prescription = hasCustomPrescription ? rec.feedback_prescription!.trim() : autoPrescription;
 
   const vocabLine = vocabSkipped
     ? `미응시 (단어장 미구매 → 다음 수업 2배 범위 응시)`
@@ -1030,6 +1112,8 @@ export function buildAutoWeeklyFeedback(params: {
     ? `${rec.vocab_score}점 (1차 통과${vocabPassStreak >= 2 ? ` · ${vocabPassStreak}연속` : ""})`
     : rec.retest_completed
     ? `1차 ${rec.vocab_score}점 → 재시 ${rec.retest_score ?? "-"}점 완료${rec.retest_reason ? ` (${rec.retest_reason})` : ""}`
+    : retestDateStr
+    ? `1차 ${rec.vocab_score}점 (재시 예정 · ${retestDateStr})`
     : `1차 ${rec.vocab_score}점 (재시 미완료)`;
 
   const omrLines = omrSummary
@@ -1053,7 +1137,10 @@ export function buildAutoWeeklyFeedback(params: {
     rec.homework_status === "none"
       ? "없음"
       : `${HOMEWORK_META[rec.homework_status].label}${homeworkStreak >= 2 ? ` (${homeworkStreak}연속)` : ""}`;
-  const clinicLabel = `${formatClinicGradeLabel(rec.clinic_grade)} (${CLINIC_GRADE_META[rec.clinic_grade].desc})`;
+  const clinicLabel =
+    makeupDateStr && !rec.weekend_completed && (rec.clinic_grade === "incomplete" || rec.clinic_grade === "C" || rec.weekend_summon)
+      ? `${formatClinicGradeLabel(rec.clinic_grade)} (${makeupDateStr} 보충 예정)`
+      : `${formatClinicGradeLabel(rec.clinic_grade)} (${CLINIC_GRADE_META[rec.clinic_grade].desc})`;
 
   const lines = [
     `[입시는이쌤 · WOONGKEY ENGLISH] ${studentName} 학생 ${weekLabel} 클리닉 피드백`,
@@ -1088,6 +1175,7 @@ export function buildAutoWeeklyFeedback(params: {
     fullKakaoText: lines.join("\n"),
     latest: rec,
     trendTags,
+    isCustomEdited,
     stats: {
       attendanceStreak,
       homeworkStreak,

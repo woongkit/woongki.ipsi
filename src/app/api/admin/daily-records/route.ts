@@ -42,12 +42,17 @@ export async function POST(req: NextRequest) {
     homework_status,
     clinic_grade,
     retest_required,
+    retest_date,
     retest_score,
     retest_completed,
     retest_reason,
     weekend_summon,
+    makeup_date,
     weekend_completed,
     memo,
+    feedback_attitude,
+    feedback_diagnosis,
+    feedback_prescription,
   } = body;
 
   if (!student_id || !record_date || !week_label) {
@@ -93,6 +98,37 @@ export async function POST(req: NextRequest) {
     finalGrade === "incomplete" ||
     (finalRetestReq && !finalRetestDone);
 
+  const finalRetestDate =
+    retest_date !== undefined
+      ? typeof retest_date === "string" && retest_date.trim()
+        ? retest_date.trim()
+        : null
+      : existing?.retest_date ?? null;
+  const finalMakeupDate =
+    makeup_date !== undefined
+      ? typeof makeup_date === "string" && makeup_date.trim()
+        ? makeup_date.trim()
+        : null
+      : existing?.makeup_date ?? null;
+  const finalFbAttitude =
+    feedback_attitude !== undefined
+      ? typeof feedback_attitude === "string" && feedback_attitude.trim()
+        ? feedback_attitude.trim()
+        : null
+      : existing?.feedback_attitude ?? null;
+  const finalFbDiagnosis =
+    feedback_diagnosis !== undefined
+      ? typeof feedback_diagnosis === "string" && feedback_diagnosis.trim()
+        ? feedback_diagnosis.trim()
+        : null
+      : existing?.feedback_diagnosis ?? null;
+  const finalFbPrescription =
+    feedback_prescription !== undefined
+      ? typeof feedback_prescription === "string" && feedback_prescription.trim()
+        ? feedback_prescription.trim()
+        : null
+      : existing?.feedback_prescription ?? null;
+
   const payload = {
     student_id,
     class_name: class_name || existing?.class_name || "심학1",
@@ -103,15 +139,20 @@ export async function POST(req: NextRequest) {
     homework_status: finalHw,
     clinic_grade: finalGrade,
     retest_required: finalRetestReq,
+    retest_date: finalRetestDate,
     retest_score: finalRetestScore,
     retest_completed: finalRetestDone,
     retest_reason: finalRetestReason,
     weekend_summon: weekend_summon !== undefined ? Boolean(weekend_summon) : autoSummon,
+    makeup_date: finalMakeupDate,
     weekend_completed:
       weekend_completed !== undefined
         ? Boolean(weekend_completed)
         : existing?.weekend_completed ?? false,
     memo: memo !== undefined ? String(memo).trim() : existing?.memo ?? "",
+    feedback_attitude: finalFbAttitude,
+    feedback_diagnosis: finalFbDiagnosis,
+    feedback_prescription: finalFbPrescription,
     updated_at: new Date().toISOString(),
   };
 

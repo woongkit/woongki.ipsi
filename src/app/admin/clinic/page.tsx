@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { ArrowLeft, ClipboardCheck, Copy, ExternalLink, Link2, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Calendar, Check, ClipboardCheck, Copy, ExternalLink, Link2, Pencil, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,8 +19,10 @@ import {
   CLINIC_GRADE_META,
   ClinicGrade,
   DailyRecord,
+  formatKoreanShortDate,
   HOMEWORK_META,
   HomeworkStatus,
+  isVocabNotTaken,
   WkStudentRow,
 } from "@/lib/wk-ops";
 import {
@@ -34,15 +36,24 @@ interface ClinicDraft {
   vocab_score: number;
   homework_status: HomeworkStatus;
   clinic_grade: ClinicGrade;
+  retest_date: string;
+  makeup_date: string;
   weekend_summon: boolean;
   weekend_completed: boolean;
   memo: string;
 }
 
 interface RetestDraft {
+  retest_date: string;
   retest_score: string;
   retest_completed: boolean;
   retest_reason: string;
+}
+
+interface FeedbackEditDraft {
+  attitude: string;
+  diagnosis: string;
+  prescription: string;
 }
 
 const REASON_PRESETS = [
@@ -89,6 +100,8 @@ export default function AdminClinicHubPage() {
 
   const [clinicDrafts, setClinicDrafts] = useState<Record<string, ClinicDraft>>({});
   const [retestDrafts, setRetestDrafts] = useState<Record<string, RetestDraft>>({});
+  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, FeedbackEditDraft>>({});
+  const [editingFeedbackId, setEditingFeedbackId] = useState<string | null>(null);
   const [retestOnlyPending, setRetestOnlyPending] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [variantOffsets, setVariantOffsets] = useState<Record<string, number>>({});
@@ -216,6 +229,8 @@ export default function AdminClinicHubPage() {
         vocab_score: rec.vocab_score,
         homework_status: rec.homework_status,
         clinic_grade: rec.clinic_grade,
+        retest_date: rec.retest_date || "",
+        makeup_date: rec.makeup_date || "",
         weekend_summon: rec.weekend_summon,
         weekend_completed: rec.weekend_completed,
         memo: rec.memo || "",
@@ -225,6 +240,8 @@ export default function AdminClinicHubPage() {
       vocab_score: 95,
       homework_status: recordDate === "2026-12-21" ? "none" : "done",
       clinic_grade: "A",
+      retest_date: "",
+      makeup_date: "",
       weekend_summon: false,
       weekend_completed: false,
       memo: "",
@@ -268,7 +285,9 @@ export default function AdminClinicHubPage() {
           homework_status: d.homework_status,
           clinic_grade: d.clinic_grade,
           retest_required: score < 90,
+          retest_date: d.retest_date || null,
           weekend_summon: d.weekend_summon,
+          makeup_date: d.makeup_date || null,
           weekend_completed: d.weekend_completed,
           memo: d.memo,
         }),
@@ -330,6 +349,7 @@ export default function AdminClinicHubPage() {
   function getRetestDraft(rec: DailyRecord): RetestDraft {
     if (retestDrafts[rec.id]) return retestDrafts[rec.id];
     return {
+      retest_date: rec.retest_date || "",
       retest_score: rec.retest_score !== null && rec.retest_score !== undefined ? String(rec.retest_score) : "",
       retest_completed: Boolean(rec.retest_completed),
       retest_reason: rec.retest_reason || "",
@@ -363,6 +383,7 @@ export default function AdminClinicHubPage() {
           record_date: rec.record_date,
           week_label: rec.week_label,
           retest_required: true,
+          retest_date: d.retest_date || null,
           retest_score: parsedScore,
           retest_completed: d.retest_completed,
           retest_reason: d.retest_reason,
@@ -380,6 +401,84 @@ export default function AdminClinicHubPage() {
         return c;
       });
       toast.success(`${studentName} 단어 재시험 저장 완료`);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function saveScheduleDate(
+    rec: DailyRecord,
+    studentName: string,
+    field: "retest_date" | "makeup_date",
+    value: string
+  ) {
+    setSavingId(`${rec.id}-${field}`);
+    try {
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_id: rec.student_id,
+          class_name: rec.class_name,
+          record_date: rec.record_date,
+          week_label: rec.week_label,
+          [field]: value || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "일자 저장 실패");
+        return;
+      }
+      setRecords((prev) => prev.map((r) => (r.id === json.record.id ? json.record : r)));
+      const label = field === "retest_date" ? "재시험 일자" : "보충 일자";
+      toast.success(
+        value
+          ? `${studentName} ${label}(${formatKoreanShortDate(value)}) 반영 완료`
+          : `${studentName} ${label} 해제 완료`
+      );
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function saveCustomFeedback(
+    rec: DailyRecord,
+    studentName: string,
+    draft: FeedbackEditDraft | null
+  ) {
+    setSavingId(`fb-${rec.id}`);
+    try {
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_id: rec.student_id,
+          class_name: rec.class_name,
+          record_date: rec.record_date,
+          week_label: rec.week_label,
+          feedback_attitude: draft ? draft.attitude : null,
+          feedback_diagnosis: draft ? draft.diagnosis : null,
+          feedback_prescription: draft ? draft.prescription : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "피드백 저장 실패");
+        return;
+      }
+      setRecords((prev) => prev.map((r) => (r.id === json.record.id ? json.record : r)));
+      setEditingFeedbackId(null);
+      setFeedbackDrafts((prev) => {
+        const next = { ...prev };
+        delete next[rec.id];
+        return next;
+      });
+      toast.success(
+        draft
+          ? `${studentName} 피드백 저장 완료 (카톡·학부모 리포트 동시 반영)`
+          : `${studentName} 자동 생성 문구로 복원 완료`
+      );
     } finally {
       setSavingId(null);
     }
@@ -599,6 +698,53 @@ export default function AdminClinicHubPage() {
                           </button>
                         </div>
                       </div>
+
+                      {(!pass ||
+                        d.retest_date ||
+                        d.clinic_grade === "incomplete" ||
+                        d.clinic_grade === "C" ||
+                        d.weekend_summon ||
+                        d.makeup_date) && (
+                        <div className="flex flex-wrap items-center gap-2.5 text-xs bg-amber-50/60 border border-amber-200/80 rounded-lg px-3 py-2">
+                          {(!pass || d.retest_date) && (
+                            <label className="inline-flex items-center gap-1.5 font-semibold text-orange-800">
+                              <Calendar className="w-3.5 h-3.5 text-orange-600" />
+                              <span>재시험 일자:</span>
+                              <input
+                                type="date"
+                                value={d.retest_date}
+                                onChange={(e) => patchClinic(stu.id, { retest_date: e.target.value })}
+                                className="px-2 py-0.5 bg-white border border-orange-300 rounded text-xs font-bold text-slate-900"
+                              />
+                              {d.retest_date && (
+                                <span className="text-[11px] font-bold text-orange-700">
+                                  ({formatKoreanShortDate(d.retest_date)})
+                                </span>
+                              )}
+                            </label>
+                          )}
+                          {(d.clinic_grade === "incomplete" ||
+                            d.clinic_grade === "C" ||
+                            d.weekend_summon ||
+                            d.makeup_date) && (
+                            <label className="inline-flex items-center gap-1.5 font-semibold text-amber-900">
+                              <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                              <span>보충 일자:</span>
+                              <input
+                                type="date"
+                                value={d.makeup_date}
+                                onChange={(e) => patchClinic(stu.id, { makeup_date: e.target.value })}
+                                className="px-2 py-0.5 bg-white border border-amber-300 rounded text-xs font-bold text-slate-900"
+                              />
+                              {d.makeup_date && (
+                                <span className="text-[11px] font-bold text-amber-800">
+                                  ({formatKoreanShortDate(d.makeup_date)})
+                                </span>
+                              )}
+                            </label>
+                          )}
+                        </div>
+                      )}
 
                       <div className="space-y-2">
                         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
@@ -823,6 +969,16 @@ export default function AdminClinicHubPage() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <label className="flex items-center gap-1.5 border border-orange-200 rounded-lg px-2.5 py-1 bg-orange-50/50">
+                              <span className="text-[11px] font-semibold text-orange-700">재시일</span>
+                              <input
+                                type="date"
+                                value={d.retest_date}
+                                onChange={(e) => patchRetest(rec, { retest_date: e.target.value })}
+                                className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                              />
+                            </label>
+
                             <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1 bg-white">
                               <span className="text-[11px] text-slate-500">재시</span>
                               <input
@@ -952,6 +1108,21 @@ export default function AdminClinicHubPage() {
                   latestOmr && latestOmr.classAvgScore !== null
                     ? Number((latestOmr.score - latestOmr.classAvgScore).toFixed(1))
                     : null;
+                const rec = fb.latest;
+                const isEditingFb = Boolean(rec && editingFeedbackId === rec.id);
+                const fbDraft = rec ? feedbackDrafts[rec.id] : undefined;
+                const vocabSkipped = isVocabNotTaken(rec);
+                const showRetestDatePicker = Boolean(
+                  rec && !vocabSkipped && rec.attendance !== "absent" && rec.vocab_score < 90 && !rec.retest_completed
+                );
+                const showMakeupDatePicker = Boolean(
+                  rec &&
+                    !rec.weekend_completed &&
+                    (rec.clinic_grade === "incomplete" ||
+                      rec.clinic_grade === "C" ||
+                      rec.weekend_summon ||
+                      Boolean(rec.makeup_date))
+                );
 
                 return (
                   <Card key={stu.id} className="bg-white border-slate-200 rounded-2xl">
@@ -962,8 +1133,13 @@ export default function AdminClinicHubPage() {
                             {cls}
                           </span>
                           <span className="text-sm font-black text-slate-900">
-                            {stu.name} · {fb.latest?.record_date || recordDate} 클리닉 피드백
+                            {stu.name} · {rec?.record_date || recordDate} 클리닉 피드백
                           </span>
+                          {fb.isCustomEdited && (
+                            <span className="px-2 py-0.5 rounded bg-[#111113] text-white text-[10.5px] font-bold">
+                              직접 수정됨
+                            </span>
+                          )}
                           {fb.trendTags.map((tag) => (
                             <span
                               key={tag}
@@ -974,22 +1150,46 @@ export default function AdminClinicHubPage() {
                           ))}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={!fb.latest}
-                            onClick={() =>
-                              setVariantOffsets((prev) => ({
-                                ...prev,
-                                [stu.id]: ((prev[stu.id] || 0) + 1) % 3,
-                              }))
-                            }
-                            className="h-8 text-[11.5px] gap-1 border-slate-200"
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                            표현 바꾸기 ({(vOffset % 3) + 1}/3)
-                          </Button>
+                          {rec && !isEditingFb && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setEditingFeedbackId(rec.id);
+                                setFeedbackDrafts((prev) => ({
+                                  ...prev,
+                                  [rec.id]: {
+                                    attitude: fb.attitude,
+                                    diagnosis: fb.diagnosis,
+                                    prescription: fb.prescription,
+                                  },
+                                }));
+                              }}
+                              className="h-8 text-[11.5px] gap-1 border-slate-900 text-slate-900 font-bold hover:bg-slate-900 hover:text-white"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              직접 수정
+                            </Button>
+                          )}
+                          {!fb.isCustomEdited && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={!rec}
+                              onClick={() =>
+                                setVariantOffsets((prev) => ({
+                                  ...prev,
+                                  [stu.id]: ((prev[stu.id] || 0) + 1) % 3,
+                                }))
+                              }
+                              className="h-8 text-[11.5px] gap-1 border-slate-200"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              표현 바꾸기 ({(vOffset % 3) + 1}/3)
+                            </Button>
+                          )}
                           <a
                             href={reportPath}
                             target="_blank"
@@ -1025,6 +1225,60 @@ export default function AdminClinicHubPage() {
                           </Button>
                         </div>
                       </div>
+
+                      {/* Retest & Makeup Date Schedule Bar (auto-injects into feedback wording) */}
+                      {rec && (showRetestDatePicker || showMakeupDatePicker) && (
+                        <div className="flex flex-wrap items-center gap-3 px-3.5 py-2.5 bg-amber-50/70 border border-amber-200 rounded-xl text-xs">
+                          <span className="text-[11px] font-black text-amber-900">
+                            보충·재시험 일정 지정 (문구 자동 반영)
+                          </span>
+                          {showRetestDatePicker && (
+                            <label className="inline-flex items-center gap-1.5 font-bold text-orange-800">
+                              <Calendar className="w-3.5 h-3.5 text-orange-600" />
+                              <span>단어 재시험 일자:</span>
+                              <input
+                                type="date"
+                                value={rec.retest_date || ""}
+                                disabled={savingId === `${rec.id}-retest_date`}
+                                onChange={(e) =>
+                                  saveScheduleDate(rec, stu.name, "retest_date", e.target.value)
+                                }
+                                className="px-2 py-0.5 bg-white border border-orange-300 rounded text-xs font-bold text-slate-900"
+                              />
+                              {rec.retest_date && (
+                                <span className="text-[11px] text-orange-700">
+                                  ({formatKoreanShortDate(rec.retest_date)})
+                                </span>
+                              )}
+                            </label>
+                          )}
+                          {showMakeupDatePicker && (
+                            <label className="inline-flex items-center gap-1.5 font-bold text-amber-900">
+                              <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                              <span>클리닉 보충 일자:</span>
+                              <input
+                                type="date"
+                                value={rec.makeup_date || ""}
+                                disabled={savingId === `${rec.id}-makeup_date`}
+                                onChange={(e) =>
+                                  saveScheduleDate(rec, stu.name, "makeup_date", e.target.value)
+                                }
+                                className="px-2 py-0.5 bg-white border border-amber-300 rounded text-xs font-bold text-slate-900"
+                              />
+                              {rec.makeup_date && (
+                                <span className="text-[11px] text-amber-800">
+                                  ({formatKoreanShortDate(rec.makeup_date)})
+                                </span>
+                              )}
+                            </label>
+                          )}
+                          {fb.isCustomEdited && (
+                            <span className="text-[11px] text-amber-700">
+                              ※ 직접 수정 상태에서는 &apos;자동 문구 복원&apos; 시 변경된 일자가 문구에 다시 반영됩니다.
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {/* OMR Mini-Mock Summary Strip: Score vs Class Avg + Wrong Types + Multi-Round Trend */}
                       {latestOmr && (
@@ -1097,20 +1351,107 @@ export default function AdminClinicHubPage() {
                         </div>
                       )}
 
-                      <div className="grid sm:grid-cols-3 gap-3 text-xs">
-                        <div className="bg-slate-50 rounded-xl p-3 space-y-1">
-                          <div className="font-bold text-slate-900">1. 출결 &amp; 학습 태도</div>
-                          <p className="text-slate-600 leading-relaxed">{fb.attitude}</p>
+                      {isEditingFb && rec && fbDraft ? (
+                        <div className="space-y-3 border-2 border-[#111113] rounded-xl p-4 bg-white">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-black text-[#111113]">
+                              학부모 피드백 직접 수정 (저장 시 카톡 문구·학부모 모바일 리포트 동시 반영)
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={savingId === `fb-${rec.id}`}
+                                onClick={() => saveCustomFeedback(rec, stu.name, null)}
+                                className="px-2.5 py-1 text-[11px] font-bold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                자동 문구 복원
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingId === `fb-${rec.id}`}
+                                onClick={() => saveCustomFeedback(rec, stu.name, fbDraft)}
+                                className="inline-flex items-center gap-1 px-3 py-1 text-[11.5px] font-bold bg-[#111113] text-white rounded-lg hover:bg-[#27272A] cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                {savingId === `fb-${rec.id}` ? "저장 중..." : "피드백 저장"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingFeedbackId(null)}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-200 cursor-pointer"
+                              >
+                                취소
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                            <div className="space-y-1">
+                              <label className="font-bold text-slate-900 block">
+                                1. 출결 &amp; 학습 태도
+                              </label>
+                              <textarea
+                                rows={5}
+                                value={fbDraft.attitude}
+                                onChange={(e) =>
+                                  setFeedbackDrafts((prev) => ({
+                                    ...prev,
+                                    [rec.id]: { ...fbDraft, attitude: e.target.value },
+                                  }))
+                                }
+                                className="w-full p-2.5 border border-slate-300 rounded-lg text-xs text-slate-800 leading-relaxed focus:outline-none focus:border-[#111113] resize-y"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="font-bold text-slate-900 block">
+                                2. 단어 · 클리닉 진단
+                              </label>
+                              <textarea
+                                rows={5}
+                                value={fbDraft.diagnosis}
+                                onChange={(e) =>
+                                  setFeedbackDrafts((prev) => ({
+                                    ...prev,
+                                    [rec.id]: { ...fbDraft, diagnosis: e.target.value },
+                                  }))
+                                }
+                                className="w-full p-2.5 border border-slate-300 rounded-lg text-xs text-slate-800 leading-relaxed focus:outline-none focus:border-[#111113] resize-y"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="font-bold text-slate-900 block">
+                                3. 다음 주 처방 &amp; 가정 협조
+                              </label>
+                              <textarea
+                                rows={5}
+                                value={fbDraft.prescription}
+                                onChange={(e) =>
+                                  setFeedbackDrafts((prev) => ({
+                                    ...prev,
+                                    [rec.id]: { ...fbDraft, prescription: e.target.value },
+                                  }))
+                                }
+                                className="w-full p-2.5 border border-slate-300 rounded-lg text-xs text-slate-800 leading-relaxed focus:outline-none focus:border-[#111113] resize-y"
+                              />
+                            </div>
+                          </div>
                         </div>
-                        <div className="bg-slate-50 rounded-xl p-3 space-y-1">
-                          <div className="font-bold text-slate-900">2. 단어 · 클리닉 진단</div>
-                          <p className="text-slate-600 leading-relaxed">{fb.diagnosis}</p>
+                      ) : (
+                        <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                          <div className="bg-slate-50 rounded-xl p-3 space-y-1">
+                            <div className="font-bold text-slate-900">1. 출결 &amp; 학습 태도</div>
+                            <p className="text-slate-600 leading-relaxed whitespace-pre-wrap">{fb.attitude}</p>
+                          </div>
+                          <div className="bg-slate-50 rounded-xl p-3 space-y-1">
+                            <div className="font-bold text-slate-900">2. 단어 · 클리닉 진단</div>
+                            <p className="text-slate-600 leading-relaxed whitespace-pre-wrap">{fb.diagnosis}</p>
+                          </div>
+                          <div className="bg-slate-50 rounded-xl p-3 space-y-1">
+                            <div className="font-bold text-slate-900">3. 다음 주 처방</div>
+                            <p className="text-slate-600 leading-relaxed whitespace-pre-wrap">{fb.prescription}</p>
+                          </div>
                         </div>
-                        <div className="bg-slate-50 rounded-xl p-3 space-y-1">
-                          <div className="font-bold text-slate-900">3. 다음 주 처방</div>
-                          <p className="text-slate-600 leading-relaxed">{fb.prescription}</p>
-                        </div>
-                      </div>
+                      )}
                     </CardContent>
                   </Card>
                 );
