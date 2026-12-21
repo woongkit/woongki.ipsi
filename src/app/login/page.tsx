@@ -13,7 +13,7 @@ function LoginForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim()) return toast.error("학번/코드를 입력해주세요.");
+    if (!code.trim()) return toast.error("학생 전화번호 뒷 4자리를 입력해 주세요.");
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -49,12 +49,18 @@ function LoginForm() {
         <input
           type="text"
           inputMode="numeric"
-          placeholder="학생 전화번호 뒷 4자리를 입력하세요"
+          placeholder="예) 010-1234-5678 → 5678"
           value={code}
           onChange={(e) => setCode(e.target.value)}
           autoFocus
           className="w-full bg-white border-b border-[#D4D6DC] focus:border-[#111113] py-3 text-[15px] font-medium text-[#08090A] placeholder:text-[#888888] focus:outline-none transition-colors wk-nums"
         />
+        <p className="mt-2.5 text-[12px] text-[#666666] leading-relaxed">
+          학생 본인 휴대폰 번호 <strong className="text-[#111113] font-semibold">뒷 4자리</strong>를 입력하면 바로 로그인됩니다.
+          <span className="block text-[#888888] mt-0.5">
+            (동일 번호가 있거나 접속이 안 될 경우 선생님께 문의해 주세요)
+          </span>
+        </p>
       </div>
 
       <button
@@ -106,6 +112,21 @@ export default function LoginPage() {
             <Suspense fallback={null}>
               <LoginForm />
             </Suspense>
+
+            <div className="mt-8 pt-6 border-t border-[#EEEEEE] flex items-center justify-between text-[12.5px]">
+              <Link
+                href="/guide"
+                className="text-[#555555] hover:text-[#111113] underline underline-offset-4 transition-colors"
+              >
+                처음 이용하시나요? 사이트 사용법 보기
+              </Link>
+              <Link
+                href="/omr"
+                className="text-[#555555] hover:text-[#111113] font-semibold transition-colors"
+              >
+                무로그인 OMR →
+              </Link>
+            </div>
           </div>
         </div>
       </div>

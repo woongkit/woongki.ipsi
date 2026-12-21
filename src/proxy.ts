@@ -35,9 +35,10 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 4. 학생 로그인 페이지 (/login), 무로그인 QR 레벨테스트 (/level-test), 범용 웹 OMR (/omr), 비로그인 학부모 리포트 (/r/*) 통과
+  // 4. 학생 로그인 페이지 (/login), 사용법 (/guide), 무로그인 QR 레벨테스트 (/level-test), 범용 웹 OMR (/omr), 비로그인 학부모 리포트 (/r/*) 통과
   if (
     pathname === "/login" ||
+    pathname === "/guide" ||
     pathname === "/level-test" ||
     pathname.startsWith("/level-test/") ||
     pathname === "/omr" ||

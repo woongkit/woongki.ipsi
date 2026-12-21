@@ -1,15 +1,68 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Download } from "lucide-react";
+import toast from "react-hot-toast";
+import { Copy, Download } from "lucide-react";
 
-/* ─── 공통 ─────────────────────────────────────────────────── */
 const W = 500;
-const font = "'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
+const FONT = "'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif";
+
+const KAKAO_STUDENT_TEXT = `[WK ENGLISH · 학습 포털 사용법 안내]
+
+안녕하세요, 김웅기 선생님입니다!
+수업 자료, 복습 영상, 시험/OMR 채점과 오답 정리를 한곳에서 확인하는 WK ENGLISH 학습 포털 사용법을 안내합니다.
+
+■ 포털 주소
+▶ https://woongki-ipsi.vercel.app
+
+1. 학생 로그인 방법 (10초 완료)
+• 접속 후 [학생 본인 휴대폰 번호 뒷 4자리]를 입력하면 바로 로그인됩니다.
+  (예: 010-1234-5678 → 5678 입력)
+• 최초 1회 닉네임 설정 후 바로 이용 가능!
+  ※ 접속이 안 되거나 뒷자리가 겹치는 경우 선생님께 바로 말씀해 주세요.
+
+2. 수업 중 실시간 웹 OMR (로그인 없이 제출)
+▶ https://woongki-ipsi.vercel.app/omr
+• 현장 미니모고·교재 OMR은 선생님이 띄우는 QR 스캔 → 반·이름 선택 → 답안 마킹 후 제출!
+• 제출 즉시 점수와 다시 확인할 오답 문항 번호가 바로 표시됩니다.
+
+3. 포털 주요 메뉴
+• 강의: 결석·보강 및 복습 영상 시청
+• 자료실: 반별 프린트·보충 PDF 다운로드
+• 마이페이지: 내 성적 추이, 오답 노트, 단어 오답 복습
+
+4. 꿀팁 — 홈 화면에 앱처럼 추가하기
+• 아이폰(Safari): 공유(□↑) → [홈 화면에 추가]
+• 갤럭시(Chrome): 메뉴(⋮) → [홈 화면에 추가]
+
+상세 사용법 페이지: https://woongki-ipsi.vercel.app/guide`;
+
+const KAKAO_PARENT_TEXT = `[입시는이쌤 영어 · 김웅기T] WK ENGLISH 학습 포털 및 학부모 리포트 이용 안내
+
+안녕하십니까, 학부모님. 입시는이쌤 고등부 영어 담당 김웅기입니다.
+학생들의 수업 복습·자료 확인과 주간 학습 현황 공유를 위한 WK ENGLISH 전용 학습 포털 이용 방법을 안내드립니다.
+
+■ 학습 포털 주소
+▶ https://woongki-ipsi.vercel.app
+▶ 상세 안내 페이지: https://woongki-ipsi.vercel.app/guide
+
+1. 학생 이용 방법
+• 학생 본인 휴대폰 번호 [뒷 4자리]로 간편 로그인합니다.
+• 반별 복습 영상(결석·보강용), 학습 자료실, 시험 성적 추이 및 오답 노트를 언제든 확인할 수 있습니다.
+• 수업 현장 미니모고·교재 OMR은 QR 스캔 후 로그인 없이 즉시 채점·집계됩니다.
+
+2. 학부모님 전용 모바일 리포트 (로그인 불필요)
+• 매주 수업 후 발송드리는 클리닉 피드백 문자의 [전용 리포트 링크]를 누르시면 별도 로그인 없이 바로 확인하실 수 있습니다.
+• 당월 누적 출석, 단어 테스트 점수 추이, 과제·클리닉 등급, 최근 모의고사 오답 문항 및 누적 피드백이 실시간 반영됩니다.
+
+이용 중 궁금하신 점이나 접속 문의는 언제든 편하게 연락 주시기 바랍니다. 감사합니다.
+
+입시는이쌤 영어 강사 김웅기 드림`;
 
 function useDownload(filename: string) {
   const ref = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
+
   const download = async () => {
     if (!ref.current) return;
     setLoading(true);
@@ -26,347 +79,371 @@ function useDownload(filename: string) {
       a.download = filename;
       a.href = canvas.toDataURL("image/png");
       a.click();
+      toast.success("카톡방 공유용 PNG 이미지를 저장했습니다.");
     } catch {
-      alert("저장 실패. 브라우저 스크린샷을 이용해주세요.");
+      toast.error("이미지 저장에 실패했습니다. 스크린샷을 이용해 주세요.");
     } finally {
       setLoading(false);
     }
   };
+
   return { ref, loading, download };
 }
 
-function SectionHeader({ badge, title, desc }: { badge: string; title: string; desc: string }) {
+function SaveBtn({ loading, onClick, label }: { loading: boolean; onClick: () => void; label: string }) {
   return (
-    <div style={{ background: "linear-gradient(135deg,#0f172a,#1e293b)", padding: "24px 28px 20px", textAlign: "center" as const }}>
-      <p style={{ color: "rgba(255,255,255,.35)", fontSize: 10, letterSpacing: "0.2em", margin: "0 0 5px", fontWeight: 700 }}>{badge}</p>
-      <h2 style={{ color: "#fff", fontSize: 22, fontWeight: 900, margin: 0 }}>{title}</h2>
-      <p style={{ color: "rgba(255,255,255,.5)", fontSize: 12, margin: "5px 0 0" }}>{desc}</p>
-    </div>
-  );
-}
-
-function CardFooter() {
-  return (
-    <div style={{ background: "#0f172a", textAlign: "center" as const, padding: "8px 0" }}>
-      <p style={{ color: "rgba(255,255,255,.25)", fontSize: 10, margin: 0 }}>WK ENGLISH · 입시는이쌤 김웅기T</p>
-    </div>
-  );
-}
-
-function SaveBtn({ loading, onClick }: { loading: boolean; onClick: () => void }) {
-  return (
-    <div style={{ textAlign: "center" as const, marginTop: 12 }}>
+    <div className="mt-3 flex justify-center">
       <button
+        type="button"
         onClick={onClick}
         disabled={loading}
-        style={{
-          display: "inline-flex", alignItems: "center", gap: 8,
-          background: "#1e293b", color: "#fff",
-          border: "none", borderRadius: 12, padding: "10px 24px",
-          fontSize: 13, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer",
-          opacity: loading ? 0.6 : 1,
-        }}
+        className="inline-flex items-center gap-2 px-4 py-2 bg-[#111113] text-white text-[12px] font-bold hover:opacity-85 disabled:opacity-50 cursor-pointer"
       >
-        <Download size={15} />
-        {loading ? "생성 중..." : "PNG 저장하기"}
+        <Download className="w-3.5 h-3.5" />
+        {loading ? "PNG 생성 중..." : label}
       </button>
-      <p style={{ margin: "6px 0 0", fontSize: 11, color: "#94a3b8" }}>카톡방에 바로 공유할 수 있어요</p>
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════ */
-/* 카드 1 — 전체 사용 흐름                                       */
-/* ═══════════════════════════════════════════════════════════ */
-function Card1() {
-  const { ref, loading, download } = useDownload("WK-ENGLISH-가이드-흐름.png");
+/* ─── 카드 1: 학생 포털 로그인 & 사용 흐름 ─────────────────── */
+function StudentGuideCard() {
+  const { ref, loading, download } = useDownload("WK_ENGLISH_학생포털_사용법.png");
 
   const steps = [
-    { num: "01", emoji: "🔑", title: "로그인", color: "#3b82f6", bg: "#eff6ff", border: "#bfdbfe",
-      items: ["사이트에 접속해요", "선생님께 받은 학번 코드를 입력해요", "닉네임 & 프로필 사진을 설정해요"] },
-    { num: "02", emoji: "📝", title: "시험 응시", color: "#a855f7", bg: "#faf5ff", border: "#e9d5ff",
-      items: ["선생님이 나눠준 시험지로 시험을 봐요", "QR코드 스캔 또는 링크 클릭", "답안 입력 후 제출해요"] },
-    { num: "03", emoji: "🏆", title: "결과 확인", color: "#f97316", bg: "#fff7ed", border: "#fed7aa",
-      items: ["마이페이지에서 내 점수·등수 확인", "문항별 정오 & 해설 확인", "성적 추이 그래프도 볼 수 있어요"] },
-    { num: "04", emoji: "📚", title: "오답 복습", color: "#22c55e", bg: "#f0fdf4", border: "#bbf7d0",
-      items: ["마이페이지 → 오답 노트 클릭", "틀린 문제를 다시 풀어봐요", "단어 오답도 따로 확인 가능해요"] },
+    {
+      num: "01",
+      title: "번호 뒷 4자리 로그인",
+      desc: "woongki-ipsi.vercel.app 접속 후\n학생 본인 휴대폰 번호 뒷 4자리 입력\n(예: 010-1234-5678 → 5678)",
+    },
+    {
+      num: "02",
+      title: "현장 실시간 웹 OMR",
+      desc: "미니모고·교재 OMR은 로그인 없이\nQR 스캔 → 반·이름 선택 → 답안 제출\n제출 즉시 점수·오답 번호 확인",
+    },
+    {
+      num: "03",
+      title: "복습 영상 · 자료실",
+      desc: "결석·조퇴 시 [강의] 탭에서 영상 복습\n[자료실]에서 반별 프린트·PDF 다운로드",
+    },
+    {
+      num: "04",
+      title: "마이페이지 · 오답 복습",
+      desc: "내 시험 점수·성적 추이 그래프 확인\n오답 노트·단어 오답만 모아 집중 복습",
+    },
   ];
 
   return (
-    <div>
-      <div ref={ref} style={{ width: W, fontFamily: font, borderRadius: 20, overflow: "hidden", boxShadow: "0 8px 32px rgba(0,0,0,.14)" }}>
-        <SectionHeader badge="STUDENT GUIDE 01" title="사용 방법 한눈에 보기" desc="처음 사용하는 학생들을 위한 4단계 안내" />
-        <div style={{ background: "#f8fafc", padding: "18px 18px 6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          {steps.map((s) => (
-            <div key={s.num} style={{ background: s.bg, border: `1px solid ${s.border}`, borderRadius: 14, padding: "12px 14px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 9 }}>
-                <div style={{ background: s.color, width: 28, height: 28, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 10, fontWeight: 900 }}>{s.num}</div>
-                <span style={{ fontSize: 14 }}>{s.emoji}</span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>{s.title}</span>
-              </div>
-              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                {s.items.map((it, i) => (
-                  <li key={i} style={{ display: "flex", gap: 5, fontSize: 11, color: "#475569", marginBottom: i < s.items.length - 1 ? 4 : 0 }}>
-                    <span style={{ color: "#94a3b8", fontWeight: 700 }}>{i + 1}.</span>
-                    <span>{it}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-        <div style={{ background: "#f8fafc", padding: "10px 18px 18px" }}>
-          <div style={{ background: "#fff", border: "1px dashed #e2e8f0", borderRadius: 12, padding: "12px 16px" }}>
-            <p style={{ fontSize: 11, fontWeight: 700, color: "#64748b", margin: "0 0 7px" }}>💡 꼭 기억하세요</p>
-            <p style={{ margin: "0 0 3px", fontSize: 11, color: "#64748b" }}>• 답안 제출 후에는 수정이 불가해요 — 꼼꼼히 확인 후 제출!</p>
-            <p style={{ margin: "0 0 3px", fontSize: 11, color: "#64748b" }}>• 닉네임은 마이페이지에서 언제든 변경 가능해요</p>
-            <p style={{ margin: 0, fontSize: 11, color: "#64748b" }}>• 시험 전 QR코드를 미리 스캔해두면 편리해요</p>
-          </div>
-        </div>
-        <CardFooter />
-      </div>
-      <SaveBtn loading={loading} onClick={download} />
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════ */
-/* 카드 2 — 시험 응시 화면 예시                                  */
-/* ═══════════════════════════════════════════════════════════ */
-function Card2() {
-  const { ref, loading, download } = useDownload("WK-ENGLISH-가이드-시험응시.png");
-
-  const questions = [
-    { num: 1, text: "빈칸에 들어갈 알맞은 것은?\n\nShe _____ to school every day.", opts: ["goes", "go", "going", "gone"], chosen: 0 },
-    { num: 2, text: "단어의 뜻으로 알맞은 것은?\n\n\"diligent\"", opts: ["부지런한", "게으른", "친절한", "화난"], chosen: 1 },
-    { num: 3, text: "어법상 옳은 문장은?", opts: ["I have went there before.", "She don't like coffee.", "He has lived here for 10 years.", "They was happy yesterday."], chosen: 2 },
-  ];
-
-  const optColors = ["#3b82f6", "#a855f7", "#f97316", "#22c55e"];
-
-  return (
-    <div>
-      <div ref={ref} style={{ width: W, fontFamily: font, borderRadius: 20, overflow: "hidden", boxShadow: "0 8px 32px rgba(0,0,0,.14)" }}>
-        <SectionHeader badge="STUDENT GUIDE 02" title="시험 응시 화면 예시" desc="QR코드 스캔 후 이런 화면에서 답안을 입력해요" />
-
-        <div style={{ background: "#f8fafc", padding: "16px 18px 10px" }}>
-          {/* 시험 상단 정보 */}
-          <div style={{ background: "#1e293b", borderRadius: 14, padding: "12px 16px", marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <p style={{ margin: 0, color: "rgba(255,255,255,.4)", fontSize: 10 }}>3월 영어 시험</p>
-              <p style={{ margin: "2px 0 0", color: "#fff", fontSize: 14, fontWeight: 700 }}>홍길동 학생</p>
-            </div>
-            <div style={{ textAlign: "right" as const }}>
-              <p style={{ margin: 0, color: "rgba(255,255,255,.4)", fontSize: 10 }}>남은 문항</p>
-              <p style={{ margin: "2px 0 0", color: "#60a5fa", fontSize: 18, fontWeight: 900 }}>7</p>
-            </div>
-          </div>
-
-          {/* 진행바 */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-              <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>진행률</span>
-              <span style={{ fontSize: 11, color: "#64748b" }}>3 / 10</span>
-            </div>
-            <div style={{ background: "#e2e8f0", borderRadius: 999, height: 6, overflow: "hidden" }}>
-              <div style={{ background: "linear-gradient(90deg,#6366f1,#a855f7)", width: "30%", height: "100%" }} />
-            </div>
-          </div>
-
-          {/* 문항들 */}
-          {questions.map((q) => (
-            <div key={q.num} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, padding: "14px 16px", marginBottom: 10 }}>
-              <p style={{ margin: "0 0 10px", fontSize: 12, fontWeight: 600, color: "#1e293b", whiteSpace: "pre-line" as const }}>
-                {q.num}번. {q.text}
-              </p>
-              <div style={{ display: "flex", flexDirection: "column" as const, gap: 5 }}>
-                {q.opts.map((opt, i) => {
-                  const selected = i === q.chosen;
-                  const optBg = selected ? optColors[i] + "22" : "#f8fafc";
-                  const optColor = selected ? optColors[i] : "#475569";
-                  const optBorder = selected ? optColors[i] : "#e2e8f0";
-                  return (
-                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, background: optBg, border: `1px solid ${optBorder}`, borderRadius: 8, padding: "7px 10px" }}>
-                      <span style={{ width: 18, height: 18, borderRadius: "50%", background: selected ? optColors[i] + "33" : "#e2e8f0", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, color: optColor, flexShrink: 0 }}>{i + 1}</span>
-                      <span style={{ fontSize: 11, color: optColor, fontWeight: selected ? 700 : 400 }}>{opt}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-
-          {/* 제출 버튼 */}
-          <div style={{ background: "linear-gradient(135deg,#6366f1,#a855f7)", borderRadius: 14, padding: "14px", textAlign: "center" as const, marginBottom: 4 }}>
-            <p style={{ margin: 0, color: "#fff", fontSize: 13, fontWeight: 900 }}>✅ 답안 최종 제출하기</p>
-          </div>
-        </div>
-
-        <div style={{ background: "#fff", padding: "12px 18px 16px" }}>
-          <div style={{ background: "#fefce8", border: "1px solid #fde68a", borderRadius: 12, padding: "10px 14px" }}>
-            <p style={{ margin: "0 0 4px", fontSize: 11, color: "#92400e", fontWeight: 700 }}>⚠️ 제출 전 확인하세요</p>
-            <p style={{ margin: 0, fontSize: 11, color: "#92400e" }}>제출 후에는 답안 변경이 불가합니다. 모든 문항을 꼼꼼히 확인한 후 제출 버튼을 누르세요.</p>
-          </div>
-        </div>
-        <CardFooter />
-      </div>
-      <SaveBtn loading={loading} onClick={download} />
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════ */
-/* 카드 3 — 결과 확인 & 마이페이지 예시                           */
-/* ═══════════════════════════════════════════════════════════ */
-function Card3() {
-  const { ref, loading, download } = useDownload("WK-ENGLISH-가이드-결과확인.png");
-
-  const resultItems = [
-    { q: "1번. 빈칸에 들어갈 알맞은 것은?\nShe _____ to school every day.", opts: ["goes", "go", "going", "gone"], correct: 0, chosen: 0, ok: true },
-    { q: "2번. 단어의 뜻으로 알맞은 것은?\n\"diligent\"", opts: ["부지런한", "게으른", "친절한", "화난"], correct: 0, chosen: 1, ok: false, exp: "diligent = 부지런한, 근면한 (= hardworking)" },
-  ];
-
-  const bars = [
-    { label: "1월", pct: 72, rank: "5위" },
-    { label: "2월", pct: 78, rank: "4위" },
-    { label: "3월", pct: 85, rank: "3위" },
-    { label: "4월", pct: 91, rank: "1위" },
-  ];
-  const BAR_MAX = 64;
-
-  return (
-    <div>
-      <div ref={ref} style={{ width: W, fontFamily: font, borderRadius: 20, overflow: "hidden", boxShadow: "0 8px 32px rgba(0,0,0,.14)" }}>
-        <SectionHeader badge="STUDENT GUIDE 03" title="결과 확인 & 마이페이지" desc="제출 후 선생님이 공개하면 이렇게 확인해요" />
-
-        <div style={{ background: "#f8fafc", padding: "16px 18px 10px" }}>
-
-          {/* 점수 카드 */}
-          <div style={{ background: "linear-gradient(135deg,#1e293b,#334155)", borderRadius: 16, padding: "18px 20px", marginBottom: 14 }}>
-            <p style={{ margin: "0 0 12px", color: "rgba(255,255,255,.4)", fontSize: 11 }}>3월 영어 시험 · 홍길동</p>
-            <div style={{ display: "flex", justifyContent: "center", gap: 36, alignItems: "center", marginBottom: 14 }}>
-              <div style={{ textAlign: "center" as const }}>
-                <p style={{ margin: 0, fontSize: 52, fontWeight: 900, lineHeight: 1, color: "#c084fc" }}>85</p>
-                <p style={{ margin: "4px 0 0", color: "rgba(255,255,255,.3)", fontSize: 12 }}>/ 100점</p>
-              </div>
-              <div style={{ borderLeft: "1px solid rgba(255,255,255,.1)", paddingLeft: 36, textAlign: "center" as const }}>
-                <p style={{ margin: 0, fontSize: 34, fontWeight: 900, lineHeight: 1, color: "#c084fc" }}>B</p>
-                <p style={{ margin: "4px 0 0", color: "rgba(255,255,255,.3)", fontSize: 12 }}>85%</p>
-              </div>
-            </div>
-            <div style={{ display: "flex", justifyContent: "center", gap: 32, marginBottom: 12 }}>
-              <div style={{ textAlign: "center" as const }}><p style={{ margin: 0, fontSize: 20, fontWeight: 900, color: "#4ade80" }}>8</p><p style={{ margin: "2px 0 0", fontSize: 10, color: "rgba(255,255,255,.3)" }}>맞은 문제</p></div>
-              <div style={{ textAlign: "center" as const }}><p style={{ margin: 0, fontSize: 20, fontWeight: 900, color: "#f87171" }}>2</p><p style={{ margin: "2px 0 0", fontSize: 10, color: "rgba(255,255,255,.3)" }}>틀린 문제</p></div>
-              <div style={{ textAlign: "center" as const }}><p style={{ margin: 0, fontSize: 20, fontWeight: 900, color: "#facc15" }}>3</p><p style={{ margin: "2px 0 0", fontSize: 10, color: "rgba(255,255,255,.3)" }}>체크 문제</p></div>
-            </div>
-            <div style={{ textAlign: "center" as const }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(250,204,21,.1)", border: "1px solid rgba(250,204,21,.2)", borderRadius: 999, padding: "5px 16px" }}>
-                <span style={{ fontSize: 12 }}>🏆</span>
-                <span style={{ color: "#facc15", fontSize: 12, fontWeight: 700 }}>석차 3위</span>
+    <div className="flex flex-col items-center">
+      <div
+        ref={ref}
+        style={{
+          width: W,
+          maxWidth: "100%",
+          fontFamily: FONT,
+          background: "#FFFFFF",
+          border: "1.5px solid #111113",
+          color: "#111113",
+        }}
+      >
+        {/* Obsidian Header */}
+        <div style={{ background: "#111113", color: "#FFFFFF", padding: "24px 26px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span
+                style={{
+                  background: "#FFFFFF",
+                  color: "#111113",
+                  fontSize: 11,
+                  fontWeight: 900,
+                  padding: "2px 7px",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                WK
+              </span>
+              <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.14em" }}>
+                WK ENGLISH
               </span>
             </div>
+            <span style={{ fontSize: 11, color: "rgba(255,255,255,0.65)", fontWeight: 600 }}>
+              STUDENT GUIDE
+            </span>
           </div>
+          <h3 style={{ margin: 0, fontSize: 23, fontWeight: 900, letterSpacing: "-0.03em", lineHeight: 1.25 }}>
+            학습 포털 10초 사용법
+          </h3>
+          <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "rgba(255,255,255,0.75)" }}>
+            입시는이쌤 고등부 영어 김웅기T · woongki-ipsi.vercel.app
+          </p>
+        </div>
 
-          {/* 문항별 결과 예시 */}
-          <p style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 700, color: "#1e293b" }}>문항별 결과 예시</p>
-          {resultItems.map((item, ri) => (
-            <div key={ri} style={{ background: item.ok ? "#f0fdf4" : "#fef2f2", border: `1px solid ${item.ok ? "#bbf7d0" : "#fecaca"}`, borderRadius: 14, padding: "12px 14px", marginBottom: 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-                <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: "#1e293b", whiteSpace: "pre-line" as const, flex: 1 }}>{item.q}</p>
-                <span style={{ fontSize: 16, marginLeft: 8 }}>{item.ok ? "✅" : "❌"}</span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column" as const, gap: 4 }}>
-                {item.opts.map((opt, i) => {
-                  let bg = "#f8fafc", txtColor = "#94a3b8", bd = "#e2e8f0", fw: number = 400;
-                  if (i === item.correct) { bg = "#dcfce7"; txtColor = "#16a34a"; bd = "#86efac"; fw = 700; }
-                  else if (i === item.chosen && !item.ok) { bg = "#fee2e2"; txtColor = "#dc2626"; bd = "#fca5a5"; }
-                  return (
-                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 7, background: bg, border: `1px solid ${bd}`, borderRadius: 7, padding: "5px 9px" }}>
-                      <span style={{ width: 16, height: 16, borderRadius: "50%", background: "rgba(0,0,0,.07)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight: 700, color: txtColor, flexShrink: 0 }}>{i + 1}</span>
-                      <span style={{ fontSize: 11, color: txtColor, fontWeight: fw }}>{opt}{i === item.correct ? " ✓" : ""}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              {!item.ok && item.exp && (
-                <div style={{ marginTop: 8, background: "#f5f3ff", border: "1px solid #ddd6fe", borderRadius: 8, padding: "7px 10px" }}>
-                  <p style={{ margin: "0 0 2px", fontSize: 10, color: "#7c3aed", fontWeight: 700 }}>해설</p>
-                  <p style={{ margin: 0, fontSize: 11, color: "#6d28d9" }}>{item.exp}</p>
-                </div>
-              )}
+        {/* Highlight Login Strip */}
+        <div
+          style={{
+            background: "#F4F5F7",
+            borderBottom: "1px solid #111113",
+            padding: "13px 26px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span style={{ fontSize: 12, fontWeight: 800, color: "#111113" }}>
+            학생 로그인 비밀번호
+          </span>
+          <span
+            style={{
+              background: "#111113",
+              color: "#FFFFFF",
+              fontSize: 12,
+              fontWeight: 800,
+              padding: "4px 10px",
+            }}
+          >
+            학생 휴대폰 번호 뒷 4자리
+          </span>
+        </div>
+
+        {/* 2x2 Hairline Steps */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
+          {steps.map((s, i) => (
+            <div
+              key={s.num}
+              style={{
+                padding: "18px 20px",
+                borderRight: i % 2 === 0 ? "1px solid #E4E4E7" : "none",
+                borderBottom: i < 2 ? "1px solid #E4E4E7" : "none",
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-block",
+                  fontSize: 10.5,
+                  fontWeight: 900,
+                  letterSpacing: "0.08em",
+                  color: "#71717A",
+                  marginBottom: 6,
+                }}
+              >
+                STEP {s.num}
+              </span>
+              <p style={{ margin: "0 0 7px", fontSize: 14.5, fontWeight: 900, color: "#111113" }}>
+                {s.title}
+              </p>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 11.5,
+                  lineHeight: 1.55,
+                  color: "#52525B",
+                  whiteSpace: "pre-line",
+                }}
+              >
+                {s.desc}
+              </p>
             </div>
           ))}
-
-          {/* 성적 추이 */}
-          <p style={{ margin: "12px 0 8px", fontSize: 12, fontWeight: 700, color: "#1e293b" }}>마이페이지 — 성적 추이</p>
-          <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, padding: "14px 16px" }}>
-            <div style={{ display: "flex", borderBottom: "1px solid #f1f5f9", paddingBottom: 10, marginBottom: 12 }}>
-              <div style={{ flex: 1, textAlign: "center" as const, borderRight: "1px solid #f1f5f9" }}>
-                <p style={{ margin: 0, fontSize: 10, color: "#94a3b8" }}>최고</p>
-                <p style={{ margin: "3px 0 0", fontSize: 16, fontWeight: 900, color: "#a855f7" }}>91%</p>
-              </div>
-              <div style={{ flex: 1, textAlign: "center" as const, borderRight: "1px solid #f1f5f9" }}>
-                <p style={{ margin: 0, fontSize: 10, color: "#94a3b8" }}>평균</p>
-                <p style={{ margin: "3px 0 0", fontSize: 16, fontWeight: 900, color: "#64748b" }}>81%</p>
-              </div>
-              <div style={{ flex: 1, textAlign: "center" as const }}>
-                <p style={{ margin: 0, fontSize: 10, color: "#94a3b8" }}>최고 등수</p>
-                <p style={{ margin: "3px 0 0", fontSize: 16, fontWeight: 900, color: "#f59e0b" }}>1위</p>
-              </div>
-            </div>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 10, height: BAR_MAX + 44 }}>
-              {bars.map((b, i) => {
-                const h = Math.round((b.pct / 100) * BAR_MAX);
-                const barBg = b.pct >= 90 ? "linear-gradient(to top,#10b981,#34d399)" : "linear-gradient(to top,#7c3aed,#ec4899)";
-                return (
-                  <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column" as const, alignItems: "center" }}>
-                    <p style={{ margin: "0 0 3px", fontSize: 10, color: "#64748b", fontWeight: 600 }}>{b.pct}%</p>
-                    <div style={{ width: "100%", height: h, background: barBg, borderRadius: "4px 4px 0 0" }} />
-                    <p style={{ margin: "3px 0 0", fontSize: 10, color: "#94a3b8" }}>{b.label}</p>
-                    <p style={{ margin: "1px 0 0", fontSize: 10, color: "#f59e0b", fontWeight: 700 }}>{b.rank}</p>
-                  </div>
-                );
-              })}
-            </div>
-            <p style={{ margin: "6px 0 0", textAlign: "center" as const, fontSize: 11, color: "#16a34a", fontWeight: 700 }}>↑ 이전 시험 대비 6%p 향상</p>
-          </div>
         </div>
-        <CardFooter />
+
+        {/* Footer Tip */}
+        <div
+          style={{
+            borderTop: "1px solid #111113",
+            background: "#FAFAFB",
+            padding: "14px 26px",
+            fontSize: 11.5,
+            color: "#3F3F46",
+            lineHeight: 1.55,
+          }}
+        >
+          <strong style={{ color: "#111113" }}>홈 화면에 추가 TIP</strong> · 아이폰(Safari) 공유(□↑) → 홈 화면에 추가 / 갤럭시 메뉴(⋮) → 홈 화면에 추가
+        </div>
       </div>
-      <SaveBtn loading={loading} onClick={download} />
+
+      <SaveBtn loading={loading} onClick={download} label="학생용 안내 카드 PNG 저장" />
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════ */
-/* 메인 */
-/* ═══════════════════════════════════════════════════════════ */
-export function GuideCard() {
+/* ─── 카드 2: 학부모 비로그인 모바일 리포트 안내 ─────────────── */
+function ParentGuideCard() {
+  const { ref, loading, download } = useDownload("WK_ENGLISH_학부모리포트_안내.png");
+
+  const items = [
+    ["01", "로그인 없이 원클릭 확인", "매주 발송되는 카톡 피드백의 전용 링크만 누르면 바로 열립니다."],
+    ["02", "누적 출석 · 단어 점수 추이", "당월 누적 출석 횟수와 최근 회차별 단어 점수(90점 기준) 변화를 그래프로 확인합니다."],
+    ["03", "회차 비교 맞춤 클리닉 피드백", "이전 회차 대비 연속 통과·등급 상승·보완점을 반영한 담당 강사 피드백을 제공합니다."],
+    ["04", "실전 미니모고 OMR 오답 확인", "수업 중 응시한 모의고사 점수·정답률과 집중 복습할 오답 문항 유형까지 확인합니다."],
+  ];
+
   return (
-    <div className="flex flex-col gap-10 items-center w-full">
-      {/* 목차 */}
-      <div className="w-full max-w-[500px] bg-white rounded-2xl border border-gray-200 p-4">
-        <p className="text-xs font-bold text-gray-400 mb-3 uppercase tracking-wider">목차 (아래로 스크롤)</p>
-        <div className="space-y-2">
-          {[
-            ["01", "사용 방법 한눈에 보기", "4단계 흐름 안내"],
-            ["02", "시험 응시 화면 예시", "실제 시험 화면 미리보기"],
-            ["03", "결과 확인 & 마이페이지", "점수 카드 · 오답 · 성적 추이"],
-          ].map(([num, title, desc]) => (
-            <div key={num} className="flex items-center gap-3">
-              <span className="text-xs font-black text-gray-300 w-5">{num}</span>
+    <div className="flex flex-col items-center">
+      <div
+        ref={ref}
+        style={{
+          width: W,
+          maxWidth: "100%",
+          fontFamily: FONT,
+          background: "#FFFFFF",
+          border: "1.5px solid #111113",
+          color: "#111113",
+        }}
+      >
+        <div style={{ background: "#111113", color: "#FFFFFF", padding: "24px 26px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: "0.14em" }}>
+              WK ENGLISH · PARENT REPORT
+            </span>
+            <span
+              style={{
+                background: "rgba(134,239,172,0.18)",
+                color: "#86EFAC",
+                fontSize: 10.5,
+                fontWeight: 800,
+                padding: "3px 8px",
+              }}
+            >
+              NO-LOGIN
+            </span>
+          </div>
+          <h3 style={{ margin: 0, fontSize: 22, fontWeight: 900, letterSpacing: "-0.03em", lineHeight: 1.25 }}>
+            학부모 전용 모바일 리포트 안내
+          </h3>
+          <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "rgba(255,255,255,0.75)" }}>
+            별도 회원가입·로그인 없이 매주 학습 흐름을 한눈에 확인하세요
+          </p>
+        </div>
+
+        <div style={{ padding: "8px 26px" }}>
+          {items.map(([num, title, desc], idx) => (
+            <div
+              key={num}
+              style={{
+                display: "flex",
+                gap: 14,
+                padding: "14px 0",
+                borderBottom: idx < items.length - 1 ? "1px solid #E4E4E7" : "none",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 900,
+                  color: "#111113",
+                  minWidth: 24,
+                  paddingTop: 2,
+                }}
+              >
+                {num}
+              </span>
               <div>
-                <p className="text-sm font-bold text-gray-700 leading-none">{title}</p>
-                <p className="text-xs text-gray-400 mt-0.5">{desc}</p>
+                <p style={{ margin: "0 0 3px", fontSize: 14, fontWeight: 900, color: "#111113" }}>
+                  {title}
+                </p>
+                <p style={{ margin: 0, fontSize: 12, color: "#52525B", lineHeight: 1.5 }}>
+                  {desc}
+                </p>
               </div>
             </div>
           ))}
         </div>
+
+        <div
+          style={{
+            borderTop: "1px solid #111113",
+            background: "#FAFAFB",
+            padding: "13px 26px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            fontSize: 11.5,
+          }}
+        >
+          <span style={{ fontWeight: 800, color: "#111113" }}>입시는이쌤 고등부 영어 김웅기T</span>
+          <span style={{ color: "#71717A", fontWeight: 600 }}>woongki-ipsi.vercel.app</span>
+        </div>
       </div>
 
-      <Card1 />
-      <Card2 />
-      <Card3 />
+      <SaveBtn loading={loading} onClick={download} label="학부모용 안내 카드 PNG 저장" />
+    </div>
+  );
+}
+
+export function GuideCard() {
+  const copyText = async (text: string, label: string) => {
+    await navigator.clipboard.writeText(text);
+    toast.success(`${label} 문구를 복사했습니다!`);
+  };
+
+  return (
+    <div className="space-y-12">
+      {/* 카톡방 배포용 텍스트 1클릭 복사 */}
+      <section className="space-y-4">
+        <div className="pb-2 border-b border-[#111113] flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-[17px] font-black tracking-tight">
+            카톡방 배포용 공지 문구 (1클릭 복사)
+          </h2>
+          <span className="text-[11.5px] font-bold text-[#71717A]">
+            복사 후 단톡방·개별 카톡에 바로 붙여넣기
+          </span>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-4">
+          <div className="border border-[#E4E4E7] bg-[#FAFAFB] p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-black text-[#111113]">① 학생 단톡방 공지용</span>
+                <button
+                  type="button"
+                  onClick={() => copyText(KAKAO_STUDENT_TEXT, "학생 단톡방 공지")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#111113] text-white text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> 복사
+                </button>
+              </div>
+              <pre className="text-[11.5px] leading-relaxed text-[#3F3F46] whitespace-pre-wrap font-sans bg-white border border-[#E4E4E7] p-3 max-h-[260px] overflow-y-auto">
+                {KAKAO_STUDENT_TEXT}
+              </pre>
+            </div>
+          </div>
+
+          <div className="border border-[#E4E4E7] bg-[#FAFAFB] p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-black text-[#111113]">② 학부모님 안내용</span>
+                <button
+                  type="button"
+                  onClick={() => copyText(KAKAO_PARENT_TEXT, "학부모님 안내")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#111113] text-white text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> 복사
+                </button>
+              </div>
+              <pre className="text-[11.5px] leading-relaxed text-[#3F3F46] whitespace-pre-wrap font-sans bg-white border border-[#E4E4E7] p-3 max-h-[260px] overflow-y-auto">
+                {KAKAO_PARENT_TEXT}
+              </pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 카톡방 공유용 카드 이미지 */}
+      <section className="space-y-6">
+        <div className="pb-2 border-b border-[#111113] flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-[17px] font-black tracking-tight">
+            카톡방 이미지 공유용 안내 카드 (PNG 저장)
+          </h2>
+          <span className="text-[11.5px] font-bold text-[#71717A]">
+            아래 버튼으로 고화질 PNG 저장
+          </span>
+        </div>
+
+        <div className="grid gap-10">
+          <StudentGuideCard />
+          <ParentGuideCard />
+        </div>
+      </section>
     </div>
   );
 }

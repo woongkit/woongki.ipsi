@@ -24,6 +24,12 @@ export function SiteFooter() {
           <div className="text-white">WK ENGLISH · 김웅기 영어 · © 2026</div>
           <div className="flex items-center gap-6 flex-wrap">
             <Link
+              href="/guide"
+              className="text-[#888888] hover:text-white pb-[3px] border-b border-[#555555] hover:border-white transition-colors"
+            >
+              사용법 안내
+            </Link>
+            <Link
               href="/admin/login"
               className="text-[#888888] hover:text-white pb-[3px] border-b border-[#555555] hover:border-white transition-colors"
             >
