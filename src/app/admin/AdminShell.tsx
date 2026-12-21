@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import toast from "react-hot-toast";
 import {
   LayoutGrid,
+  ListChecks,
   CalendarCheck,
   ClipboardCheck,
   Users,
@@ -29,6 +30,12 @@ const RAIL_ITEMS = [
       p.startsWith("/admin/exams") ||
       p.startsWith("/admin/level-test") ||
       p.startsWith("/admin/wrongnote"),
+  },
+  {
+    label: "조교 당일 업무",
+    href: "/admin/ta-tasks",
+    icon: ListChecks,
+    match: (p: string) => p.startsWith("/admin/ta-tasks"),
   },
   {
     label: "출결 관리",

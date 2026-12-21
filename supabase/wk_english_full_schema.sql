@@ -378,3 +378,23 @@ CREATE INDEX IF NOT EXISTS idx_vocab_check_submissions_session
 
 ALTER TABLE public.vocab_check_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.vocab_check_submissions ENABLE ROW LEVEL SECURITY;
+
+-- ============================================================
+-- TA Daily Task Checklist (ta_tasks)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS public.ta_tasks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  task_date date NOT NULL,
+  class_name text NOT NULL DEFAULT '전체',
+  title text NOT NULL,
+  note text DEFAULT '',
+  priority text NOT NULL DEFAULT 'normal' CHECK (priority IN ('high', 'normal')),
+  is_done boolean NOT NULL DEFAULT false,
+  completed_at timestamptz,
+  completed_by text DEFAULT '',
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ta_tasks_date ON public.ta_tasks (task_date);
+ALTER TABLE public.ta_tasks ENABLE ROW LEVEL SECURITY;

@@ -11,9 +11,15 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
+  ListChecks,
+  CheckCircle2,
+  Circle,
+  Plus,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
-import { WK_CLASSES, normalizeClassName } from "@/lib/classes";
+import { WK_CLASSES, getLocalTodayIso, normalizeClassName } from "@/lib/classes";
+import { formatKoreanShortDate } from "@/lib/wk-ops";
 
 type CategoryKey = "exam" | "homework" | "clinic" | "materials" | "ops";
 
@@ -36,6 +42,18 @@ interface StudentRow {
 interface SubRow {
   exam_id: string;
   percentage: number | null;
+}
+
+interface TaTaskItem {
+  id: string;
+  task_date: string;
+  class_name: string;
+  title: string;
+  note: string;
+  priority: "high" | "normal";
+  is_done: boolean;
+  completed_at: string | null;
+  completed_by: string;
 }
 
 const LEGACY_TOOLS = [
@@ -71,7 +89,11 @@ export default function AdminPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [exams, setExams] = useState<ExamRow[]>([]);
   const [submissions, setSubmissions] = useState<SubRow[]>([]);
+  const [todayTasks, setTodayTasks] = useState<TaTaskItem[]>([]);
+  const [quickTaskText, setQuickTaskText] = useState("");
+  const [addingQuickTask, setAddingQuickTask] = useState(false);
   const [loading, setLoading] = useState(true);
+  const todayIso = useMemo(() => getLocalTodayIso(), []);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -84,7 +106,7 @@ export default function AdminPage() {
     async function loadDashboard() {
       try {
         const supabase = createClient();
-        const [{ data: stu }, { data: ex }, { data: subs }] = await Promise.all([
+        const [{ data: stu }, { data: ex }, { data: subs }, taRes] = await Promise.all([
           supabase.from("students").select("id, name, class_name"),
           supabase
             .from("exams")
@@ -92,11 +114,16 @@ export default function AdminPage() {
             .order("exam_date", { ascending: false })
             .limit(40),
           supabase.from("submissions").select("exam_id, percentage").gt("score", 0),
+          fetch(`/api/admin/ta-tasks?date=${todayIso}`, { cache: "no-store" }).catch(() => null),
         ]);
         if (!mounted) return;
         setStudents((stu as StudentRow[]) || []);
         setExams((ex as ExamRow[]) || []);
         setSubmissions((subs as SubRow[]) || []);
+        if (taRes && taRes.ok) {
+          const taJson = await taRes.json();
+          setTodayTasks((taJson.tasks as TaTaskItem[]) || []);
+        }
       } catch {
         // Unconfigured Supabase handled gracefully
       } finally {
@@ -318,6 +345,57 @@ export default function AdminPage() {
       ? homeworkItems.length
       : staticModuleRows[activeCategory].length;
 
+  async function handleToggleTodayTask(task: TaTaskItem) {
+    const nextDone = !task.is_done;
+    setTodayTasks((prev) =>
+      prev.map((t) => (t.id === task.id ? { ...t, is_done: nextDone } : t))
+    );
+    const res = await fetch("/api/admin/ta-tasks", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: task.id, is_done: nextDone }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.task) {
+        setTodayTasks((prev) => prev.map((t) => (t.id === task.id ? json.task : t)));
+      }
+    }
+  }
+
+  async function handleQuickAddTodayTask(e: React.FormEvent) {
+    e.preventDefault();
+    const title = quickTaskText.trim();
+    if (!title) return;
+    setAddingQuickTask(true);
+    try {
+      const res = await fetch("/api/admin/ta-tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task_date: todayIso,
+          class_name: selectedClass === "all" ? "전체" : selectedClass,
+          title,
+          priority: "normal",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "등록 실패");
+        return;
+      }
+      if (json.task) {
+        setTodayTasks((prev) => [...prev, json.task]);
+        setQuickTaskText("");
+        toast.success("오늘의 조교 업무에 등록했습니다.");
+      }
+    } finally {
+      setAddingQuickTask(false);
+    }
+  }
+
+  const todayDoneCount = todayTasks.filter((t) => t.is_done).length;
+
   return (
     <main>
       {/* ── Class Filter Bar (1:1 Juice AI) ── */}
@@ -366,6 +444,98 @@ export default function AdminPage() {
             : "교하1 수·토 · 심학1 화·목 · 심학2 월·수 · 심학3 화·토"}
         </div>
       </div>
+
+      {/* ── Section 0: Today's TA Task Checklist (Always visible at top for TA & Teacher) ── */}
+      <section className="px-5 sm:px-8 py-6 border-b border-[#EEEEEE] bg-[#FAFAFB]">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
+          <div className="flex items-center gap-2">
+            <ListChecks className="w-4 h-4 text-[#111113]" />
+            <h2 className="text-[15px] font-black text-[#111113] tracking-tight">
+              오늘의 조교 업무 ({formatKoreanShortDate(todayIso)})
+            </h2>
+            <span className="px-2 py-0.5 bg-[#111113] text-white text-[11px] font-bold wk-nums">
+              {todayDoneCount}/{todayTasks.length} 완료
+            </span>
+          </div>
+          <Link
+            href="/admin/ta-tasks"
+            className="text-[12px] font-bold text-[#111113] border border-[#111113] bg-white px-3 py-1 hover:bg-[#111113] hover:text-white transition-colors"
+          >
+            {isAssistant ? "업무 보드 전체 보기 →" : "날짜별 업무 작성 · 관리 →"}
+          </Link>
+        </div>
+
+        {todayTasks.length === 0 ? (
+          <p className="text-[12.5px] text-[#71717A] py-2">
+            {isAssistant
+              ? "오늘 등록된 별도 지시 업무가 없습니다. 기본 클리닉 5단계 루틴을 진행해 주세요."
+              : "오늘 등록된 조교 업무가 없습니다. 아래에서 바로 1줄 추가하거나 [날짜별 업무 작성·관리]에서 미리 등록해 두세요."}
+          </p>
+        ) : (
+          <div className="bg-white border border-[#E4E4E7] divide-y divide-[#EEEEEE]">
+            {todayTasks.map((task) => (
+              <button
+                key={task.id}
+                type="button"
+                onClick={() => handleToggleTodayTask(task)}
+                className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                  task.is_done ? "bg-[#FAFAFB]" : "hover:bg-[#F7F7F8]"
+                }`}
+              >
+                {task.is_done ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#166534] shrink-0 mt-0.5" />
+                ) : (
+                  <Circle className="w-4 h-4 text-[#A1A1AA] shrink-0 mt-0.5" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 bg-[#F4F4F5] text-[#3F3F46] text-[10.5px] font-bold">
+                      {task.class_name}
+                    </span>
+                    {task.priority === "high" && !task.is_done && (
+                      <span className="px-1.5 py-0.5 bg-[#FCF2F1] text-[#DC2626] text-[10.5px] font-black">
+                        중요
+                      </span>
+                    )}
+                    <span
+                      className={`text-[13.5px] font-bold ${
+                        task.is_done ? "line-through text-[#A1A1AA]" : "text-[#111113]"
+                      }`}
+                    >
+                      {task.title}
+                    </span>
+                  </div>
+                  {task.note && (
+                    <p className="text-[11.5px] text-[#71717A] mt-0.5">· {task.note}</p>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!isAssistant && (
+          <form onSubmit={handleQuickAddTodayTask} className="mt-3 flex gap-2">
+            <input
+              type="text"
+              value={quickTaskText}
+              onChange={(e) => setQuickTaskText(e.target.value)}
+              placeholder={`오늘(${formatKoreanShortDate(todayIso)}) 조교 업무 1줄 빠른 추가 (대상 반: ${
+                selectedClass === "all" ? "전체" : selectedClass
+              })`}
+              className="flex-1 px-3 py-2 bg-white border border-[#D4D6DC] text-[12.5px] focus:outline-none focus:border-[#111113]"
+            />
+            <button
+              type="submit"
+              disabled={addingQuickTask || !quickTaskText.trim()}
+              className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#111113] text-white text-[12px] font-bold disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              추가
+            </button>
+          </form>
+        )}
+      </section>
 
       {/* ── Section 1: Test & Operations Archive (Hairline Category Strip + List) ── */}
       <section className="px-5 sm:px-8 py-8 border-b border-[#EEEEEE]">
