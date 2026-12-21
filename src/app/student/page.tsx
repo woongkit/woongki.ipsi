@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import Link from "next/link";
 import { SiteNav } from "@/components/SiteNav";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -11,6 +12,15 @@ import { ProfileEdit } from "./ProfileEdit";
 import { User, ArrowUpRight } from "lucide-react";
 import Image from "next/image";
 import { ScoreTrendChart } from "@/components/ScoreTrendChart";
+import { normalizeClassName } from "@/lib/classes";
+import { getOmrShortLabel, type OmrSubmissionRow } from "@/lib/omr-sets";
+
+function getAdminDb() {
+  return createSupabaseAdmin(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
+}
 
 export default async function StudentPage() {
   const cookieStore = await cookies();
@@ -19,6 +29,7 @@ export default async function StudentPage() {
   if (!studentId) redirect("/login?redirect=/student");
 
   const supabase = await createClient();
+  const adminDb = getAdminDb();
 
   const { data: student } = await supabase
     .from("students")
@@ -28,7 +39,15 @@ export default async function StudentPage() {
 
   if (!student) redirect("/login?redirect=/student");
 
-  const [{ data: byId }, { data: byName }] = await Promise.all([
+  const studentClass = normalizeClassName(student.class_name);
+
+  const [
+    { data: byId },
+    { data: byName },
+    { data: omrRows },
+    { data: qrVocabRows },
+    { data: legacyVocabWrongs },
+  ] = await Promise.all([
     supabase
       .from("submissions")
       .select("*, exams(title, exam_date, is_published, type)")
@@ -38,7 +57,53 @@ export default async function StudentPage() {
       .select("*, exams(title, exam_date, is_published, type)")
       .is("student_id", null)
       .eq("student_name", student.name),
+    adminDb
+      .from("omr_submissions")
+      .select("*")
+      .eq("student_name", student.name)
+      .order("submitted_at", { ascending: false }),
+    adminDb
+      .from("vocab_check_submissions")
+      .select("id, session_id, class_name, wrong_numbers, submitted_at")
+      .eq("student_name", student.name)
+      .order("submitted_at", { ascending: false }),
+    supabase
+      .from("student_vocab_wrongs")
+      .select("id")
+      .eq("student_id", studentId),
   ]);
+
+  // 실시간 OMR 제출 (같은 반 우선 + 범위별 최신 1건)
+  const rawOmr = (omrRows || []) as OmrSubmissionRow[];
+  const exactOmr = rawOmr.filter((s) => normalizeClassName(s.class_name) === studentClass);
+  const matchedOmr = exactOmr.length > 0 ? exactOmr : rawOmr;
+  const latestOmrMap = new Map<string, OmrSubmissionRow>();
+  for (const s of matchedOmr) {
+    const k = `${s.exam_key}::${s.scope_label || "전체"}`;
+    if (!latestOmrMap.has(k)) latestOmrMap.set(k, s);
+  }
+  const omrSubmissions = Array.from(latestOmrMap.values());
+  const omrWrongCount = omrSubmissions.reduce((acc, s) => acc + Number(s.wrong_count || 0), 0);
+
+  // QR 단어 오답 건수 (세션별 최신 1건)
+  const rawQr = (qrVocabRows || []) as Array<{
+    id: string;
+    session_id: string;
+    class_name: string;
+    wrong_numbers: number[] | null;
+    submitted_at: string;
+  }>;
+  const exactQr = rawQr.filter((s) => normalizeClassName(s.class_name) === studentClass);
+  const matchedQr = exactQr.length > 0 ? exactQr : rawQr;
+  const latestQrMap = new Map<string, (typeof matchedQr)[number]>();
+  for (const s of matchedQr) {
+    if (!latestQrMap.has(s.session_id)) latestQrMap.set(s.session_id, s);
+  }
+  const qrVocabWrongCount = Array.from(latestQrMap.values()).reduce(
+    (acc, s) => acc + (Array.isArray(s.wrong_numbers) ? new Set(s.wrong_numbers).size : 0),
+    0
+  );
+  const totalVocabWrongCount = (legacyVocabWrongs?.length || 0) + qrVocabWrongCount;
 
   const seen = new Set<string>();
   const allSubmissions = [...(byId || []), ...(byName || [])]
@@ -173,10 +238,15 @@ export default async function StudentPage() {
     }
   }
 
+  const combinedExamPcts = [
+    ...chartData.map((d) => d.percentage),
+    ...omrSubmissions.map((s) => Math.round(Number(s.percentage || 0))),
+  ];
   const avgExamScore =
-    chartData.length > 0
-      ? `${Math.round(chartData.reduce((acc, d) => acc + d.percentage, 0) / chartData.length)}%`
+    combinedExamPcts.length > 0
+      ? `${Math.round(combinedExamPcts.reduce((acc, v) => acc + v, 0) / combinedExamPcts.length)}%`
       : "—";
+  const totalExamCount = submissions.length + omrSubmissions.length;
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#111113] selection:bg-[#111113] selection:text-white">
@@ -238,7 +308,7 @@ export default async function StudentPage() {
           <div className="grid grid-cols-3 border-b border-[#DDDDDD]">
             {[
               { label: "시험 평균", value: avgExamScore },
-              { label: "응시 시험", value: `${submissions.length}건` },
+              { label: "응시 시험", value: `${totalExamCount}건` },
               { label: "과제 수행", value: `${homeworkSubmissions.length}건` },
             ].map((m, i) => (
               <div
@@ -261,7 +331,14 @@ export default async function StudentPage() {
             >
               <div>
                 <p className="text-[11px] tracking-[0.08em] uppercase text-[#777777]">VOCABULARY</p>
-                <p className="text-[20px] font-bold text-[#111113] mt-1">단어 오답 아카이브</p>
+                <div className="flex items-center gap-2.5 mt-1">
+                  <p className="text-[20px] font-bold text-[#111113]">단어 오답 아카이브</p>
+                  {totalVocabWrongCount > 0 && (
+                    <span className="px-2 py-0.5 bg-[#111113] text-white text-[11px] font-bold wk-nums">
+                      {totalVocabWrongCount}단어
+                    </span>
+                  )}
+                </div>
               </div>
               <ArrowUpRight className="w-5 h-5 text-[#777777] group-hover:text-[#111113]" strokeWidth={1.5} />
             </Link>
@@ -272,7 +349,14 @@ export default async function StudentPage() {
             >
               <div>
                 <p className="text-[11px] tracking-[0.08em] uppercase text-[#777777]">QUESTIONS</p>
-                <p className="text-[20px] font-bold text-[#111113] mt-1">문제 오답 아카이브</p>
+                <div className="flex items-center gap-2.5 mt-1">
+                  <p className="text-[20px] font-bold text-[#111113]">문제 오답 아카이브</p>
+                  {omrWrongCount > 0 && (
+                    <span className="px-2 py-0.5 bg-[#DC2626] text-white text-[11px] font-bold wk-nums">
+                      OMR 오답 {omrWrongCount}문항
+                    </span>
+                  )}
+                </div>
               </div>
               <ArrowUpRight className="w-5 h-5 text-[#777777] group-hover:text-[#111113]" strokeWidth={1.5} />
             </Link>
@@ -342,12 +426,40 @@ export default async function StudentPage() {
           <div className="pb-4 border-b border-[#DDDDDD]">
             <p className="section-header">EXAM HISTORY / 시험 응시 기록</p>
           </div>
-          {submissions.length === 0 ? (
+          {submissions.length === 0 && omrSubmissions.length === 0 ? (
             <div className="py-10 border-b border-[#EEEEEE] text-[14px] text-[#777777]">
               아직 응시한 시험이 없습니다.
             </div>
           ) : (
             <div>
+              {omrSubmissions.map((sub) => (
+                <Link
+                  key={`omr-${sub.id}`}
+                  href={`/wrong-notes/${studentId}?exam=${encodeURIComponent(`omr-${sub.id}`)}`}
+                  className="py-5 border-b border-[#EEEEEE] flex items-center justify-between gap-4 hover:bg-[#F7F7F8] transition-colors px-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 bg-[#111113] text-white text-[10.5px] font-bold">
+                        {getOmrShortLabel(sub.exam_key, sub.exam_title)}
+                      </span>
+                      <p className="font-semibold text-[16px] text-[#111113] truncate">
+                        {sub.exam_title}
+                      </p>
+                    </div>
+                    <p className="text-[12px] text-[#777777] mt-1 wk-nums">
+                      {new Date(sub.submitted_at).toLocaleDateString("ko-KR")} ·{" "}
+                      {sub.correct_count}/{sub.total_questions}문항 ({sub.percentage}%)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 wk-nums">
+                    <span className="font-black text-[17px] text-[#111113]">
+                      {sub.score}/{sub.max_score}점
+                    </span>
+                    <ArrowUpRight className="w-4 h-4 text-[#777777]" strokeWidth={1.5} />
+                  </div>
+                </Link>
+              ))}
               {submissions.map((sub: any) => {
                 const exam = sub.exams;
                 return (
