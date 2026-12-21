@@ -23,6 +23,10 @@ import {
   HomeworkStatus,
   WkStudentRow,
 } from "@/lib/wk-ops";
+import {
+  buildStudentOmrAnalytics,
+  type OmrSubmissionRow,
+} from "@/lib/omr-sets";
 
 type SubTab = "clinic" | "retest" | "feedback";
 
@@ -75,6 +79,7 @@ export default function AdminClinicHubPage() {
   const [tab, setTab] = useState<SubTab>("clinic");
   const [students, setStudents] = useState<WkStudentRow[]>([]);
   const [records, setRecords] = useState<DailyRecord[]>([]);
+  const [omrSubmissions, setOmrSubmissions] = useState<OmrSubmissionRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [selectedClass, setSelectedClass] = useState("today");
@@ -162,14 +167,19 @@ export default function AdminClinicHubPage() {
 
   useEffect(() => {
     async function load() {
-      const [{ data: stuData }, recRes] = await Promise.all([
+      const [{ data: stuData }, recRes, omrRes] = await Promise.all([
         supabase.from("students").select("*").order("class_name", { ascending: true }),
         fetch("/api/admin/daily-records"),
+        fetch("/api/omr", { cache: "no-store" }),
       ]);
       setStudents((stuData as WkStudentRow[]) || []);
       if (recRes.ok) {
         const j = await recRes.json();
         setRecords(j.records || []);
+      }
+      if (omrRes.ok) {
+        const o = await omrRes.json();
+        setOmrSubmissions((o.submissions as OmrSubmissionRow[]) || []);
       }
       setLoading(false);
     }
@@ -891,13 +901,13 @@ export default function AdminClinicHubPage() {
             </Card>
           </div>
         ) : (
-          /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (CUMULATIVE + VARIANT + MOBILE REPORT LINK) ===== */
+          /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (12/21~ BASELINE + OMR AVG + WRONG TYPES + TREND) ===== */
           <div className="space-y-4">
             <div className="bg-[#FAFAFB] border border-[#E4E4E7] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#3F3F46]">
               <div className="flex items-center gap-2.5">
                 <Sparkles className="w-4 h-4 text-[#111113] shrink-0" />
                 <span>
-                  이전 회차 기록과 자동 비교해 <strong>“금일도 지난번과 마찬가지로…” · 연속 출석/통과 · 등급 상승</strong> 멘트를 매주 자연스럽게 변주합니다.
+                  <strong>12/21(월) 정규 회차부터 누적 시작</strong> · 미니모고 점수·반 평균·틀린 유형·회차별 성적 추이가 피드백과 학부모 리포트에 자동 연동됩니다.
                 </span>
               </div>
               <a
@@ -915,6 +925,11 @@ export default function AdminClinicHubPage() {
               {filteredStudents.map((stu) => {
                 const cls = normalizeClassName(stu.class_name);
                 const stuRecs = records.filter((r) => r.student_id === stu.id);
+                const omrInfo = buildStudentOmrAnalytics({
+                  studentName: stu.name,
+                  className: cls,
+                  allSubmissions: omrSubmissions,
+                });
                 const vOffset = variantOffsets[stu.id] || 0;
                 const reportPath = `/r/${stu.id}`;
                 const reportUrl = origin ? `${origin}${reportPath}` : reportPath;
@@ -923,20 +938,27 @@ export default function AdminClinicHubPage() {
                   className: cls,
                   weekLabel,
                   records: stuRecs,
+                  targetDate: recordDate,
                   variantOffset: vOffset,
                   reportUrl,
+                  omrSummary: omrInfo.latest,
                 });
+                const latestOmr = omrInfo.latest;
+                const scoreDiff =
+                  latestOmr && latestOmr.classAvgScore !== null
+                    ? Number((latestOmr.score - latestOmr.classAvgScore).toFixed(1))
+                    : null;
 
                 return (
                   <Card key={stu.id} className="bg-white border-slate-200 rounded-2xl">
-                    <CardContent className="p-5 space-y-3">
+                    <CardContent className="p-5 space-y-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-bold">
                             {cls}
                           </span>
                           <span className="text-sm font-black text-slate-900">
-                            {stu.name} · {weekLabel} 클리닉 피드백
+                            {stu.name} · {fb.latest?.record_date || recordDate} 클리닉 피드백
                           </span>
                           {fb.trendTags.map((tag) => (
                             <span
@@ -999,6 +1021,71 @@ export default function AdminClinicHubPage() {
                           </Button>
                         </div>
                       </div>
+
+                      {/* OMR Mini-Mock Summary Strip: Score vs Class Avg + Wrong Types + Multi-Round Trend */}
+                      {latestOmr && (
+                        <div className="border border-[#E4E4E7] bg-[#FAFAFB] rounded-xl p-3.5 space-y-2.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 bg-[#111113] text-white text-[11px] font-black">
+                                {latestOmr.shortTitle}
+                              </span>
+                              <span className="text-[14px] font-black text-[#111113]">
+                                {latestOmr.score} / {latestOmr.maxScore}점
+                              </span>
+                              <span className="text-[11.5px] text-[#52525B] font-semibold">
+                                ({latestOmr.correctCount}/{latestOmr.totalQuestions}문항 · {latestOmr.percentage}%)
+                              </span>
+                              {latestOmr.classAvgScore !== null && (
+                                <span className="px-2 py-0.5 bg-white border border-[#E4E4E7] text-[11px] font-bold text-[#3F3F46]">
+                                  반 평균 {latestOmr.classAvgScore}/{latestOmr.maxScore}점
+                                  {scoreDiff !== null && scoreDiff !== 0 && (
+                                    <span
+                                      className={`ml-1 ${
+                                        scoreDiff > 0 ? "text-[#166534]" : "text-[#DC2626]"
+                                      }`}
+                                    >
+                                      ({scoreDiff > 0 ? `+${scoreDiff}` : scoreDiff})
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </div>
+
+                            {omrInfo.trend.length > 0 && (
+                              <div className="flex items-center gap-1.5 text-[11px] text-[#52525B]">
+                                <span className="font-bold text-[#71717A]">성적 추이:</span>
+                                {omrInfo.trend.map((pt, idx) => (
+                                  <span key={pt.id} className="inline-flex items-center gap-1">
+                                    {idx > 0 && <span className="text-[#A1A1AA]">→</span>}
+                                    <span className="px-1.5 py-0.5 bg-white border border-[#E4E4E7] font-bold text-[#111113]">
+                                      {pt.shortTitle.replace("미니모고 ", "")} {pt.score}/{pt.maxScore}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-[#52525B] mr-0.5">
+                              틀린 유형:
+                            </span>
+                            {latestOmr.wrongTypeCounts.length === 0 ? (
+                              <span className="text-[11px] font-bold text-[#166534]">전 문항 정답</span>
+                            ) : (
+                              latestOmr.wrongTypeCounts.map((wt) => (
+                                <span
+                                  key={wt.type}
+                                  className="px-2 py-0.5 bg-[#FCF2F1] border border-[#FECACA] text-[#B91C1C] text-[11px] font-bold"
+                                >
+                                  {wt.type} {wt.count}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="grid sm:grid-cols-3 gap-3 text-xs">
                         <div className="bg-slate-50 rounded-xl p-3 space-y-1">

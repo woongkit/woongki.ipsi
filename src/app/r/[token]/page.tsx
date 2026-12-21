@@ -6,11 +6,17 @@ import { getClassDef, normalizeClassName } from "@/lib/classes";
 import {
   ATTENDANCE_META,
   buildAutoWeeklyFeedback,
+  CLINIC_FEEDBACK_START_DATE,
   CLINIC_GRADE_META,
   HOMEWORK_META,
+  isVocabNotTaken,
   type DailyRecord,
 } from "@/lib/wk-ops";
-import { CIRCLED_NUMS, type OmrSubmissionRow } from "@/lib/omr-sets";
+import {
+  buildStudentOmrAnalytics,
+  CIRCLED_NUMS,
+  type OmrSubmissionRow,
+} from "@/lib/omr-sets";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +36,7 @@ function getAdminDb() {
 
 const DEMO_STUDENT = {
   id: "demo",
-  name: "박나운",
+  name: "최유빈",
   class_name: "심학2",
 };
 
@@ -39,44 +45,8 @@ const DEMO_RECORDS: DailyRecord[] = [
     id: "demo-1",
     student_id: "demo",
     class_name: "심학2",
-    record_date: "2026-12-09",
-    week_label: "12월 2주차",
-    attendance: "present",
-    vocab_score: 84,
-    homework_status: "partial",
-    clinic_grade: "B",
-    retest_required: true,
-    retest_score: 96,
-    retest_completed: true,
-    retest_reason: "오답 5번씩 정리 후 구두 재시험 통과",
-    weekend_summon: false,
-    weekend_completed: true,
-    memo: "동사·준동사 구분 개념 재정리 및 유사 문항 점검 완료",
-  },
-  {
-    id: "demo-2",
-    student_id: "demo",
-    class_name: "심학2",
-    record_date: "2026-12-14",
-    week_label: "12월 3주차",
-    attendance: "present",
-    vocab_score: 92,
-    homework_status: "done",
-    clinic_grade: "B",
-    retest_required: false,
-    retest_score: null,
-    retest_completed: false,
-    retest_reason: "",
-    weekend_summon: false,
-    weekend_completed: false,
-    memo: "주제문·선지 소거 근거 파악이 매우 안정적임",
-  },
-  {
-    id: "demo-3",
-    student_id: "demo",
-    class_name: "심학2",
-    record_date: "2026-12-16",
-    week_label: "12월 3주차",
+    record_date: "2026-12-21",
+    week_label: "12월 4주차",
     attendance: "present",
     vocab_score: 96,
     homework_status: "done",
@@ -87,25 +57,7 @@ const DEMO_RECORDS: DailyRecord[] = [
     retest_reason: "",
     weekend_summon: false,
     weekend_completed: false,
-    memo: "전 문항 성실히 풀이 및 오답 근거 정리까지 완벽 수행",
-  },
-  {
-    id: "demo-4",
-    student_id: "demo",
-    class_name: "심학2",
-    record_date: "2026-12-21",
-    week_label: "12월 4주차",
-    attendance: "present",
-    vocab_score: 100,
-    homework_status: "done",
-    clinic_grade: "A",
-    retest_required: false,
-    retest_score: null,
-    retest_completed: false,
-    retest_reason: "",
-    weekend_summon: false,
-    weekend_completed: false,
-    memo: "핵심 어법(동사·준동사·관계사) 적용 정확도 우수 / 수업 집중도와 필기 태도 우수",
+    memo: "핵심 어법(동사·준동사·관계사) 적용 정확도 우수",
   },
 ];
 
@@ -116,21 +68,65 @@ const DEMO_OMR_SUBMISSIONS: OmrSubmissionRow[] = [
     exam_title: "[심학2] 마더텅 고2 미니모고 1회차",
     scope_label: "전체",
     class_name: "심학2",
-    student_name: "박나운",
-    answers: { "1": 3, "2": 2, "3": 4, "4": 2, "5": 4, "6": 5, "7": 1, "8": 4, "9": 3, "10": 5, "11": 1, "12": 5 },
+    student_name: "최유빈",
+    answers: { "1": 3, "2": 2, "3": 1, "4": 1, "5": 2, "6": 5, "7": 1, "8": 1, "9": 2, "10": 1, "11": 2, "12": 1 },
     question_results: [
-      { num: 5, studentAnswer: 4, correctAnswer: 2, isCorrect: false, points: 3, type: "어법", source: "2026년 6월 29번" },
-      { num: 7, studentAnswer: 1, correctAnswer: 3, isCorrect: false, points: 3, type: "빈칸 추론", source: "2026년 9월 34번" },
+      { num: 3, studentAnswer: 1, correctAnswer: 4, isCorrect: false, points: 2, type: "글의 요지" },
+      { num: 4, studentAnswer: 1, correctAnswer: 2, isCorrect: false, points: 2, type: "글의 주제" },
+      { num: 7, studentAnswer: 1, correctAnswer: 3, isCorrect: false, points: 3, type: "빈칸 추론" },
+      { num: 8, studentAnswer: 1, correctAnswer: 4, isCorrect: false, points: 3, type: "빈칸 추론" },
+      { num: 9, studentAnswer: 2, correctAnswer: 3, isCorrect: false, points: 2, type: "흐름과 무관한 문장" },
+      { num: 10, studentAnswer: 1, correctAnswer: 5, isCorrect: false, points: 2, type: "문장 삽입" },
+      { num: 11, studentAnswer: 2, correctAnswer: 1, isCorrect: false, points: 2, type: "장문 제목" },
+      { num: 12, studentAnswer: 1, correctAnswer: 5, isCorrect: false, points: 2, type: "장문 어휘" },
     ],
     total_questions: 12,
     answered_count: 12,
-    correct_count: 10,
-    wrong_count: 2,
-    score: 22,
+    correct_count: 4,
+    wrong_count: 8,
+    score: 10,
     max_score: 28,
-    percentage: 83.3,
-    wrong_numbers: [5, 7],
-    submitted_at: "2026-12-21T10:35:00.000Z",
+    percentage: 33.3,
+    wrong_numbers: [3, 4, 7, 8, 9, 10, 11, 12],
+    submitted_at: "2026-12-21T10:42:38.000Z",
+  },
+  {
+    id: "demo-omr-peer-1",
+    exam_key: "mt-g2-mini-01",
+    exam_title: "[심학2] 마더텅 고2 미니모고 1회차",
+    scope_label: "전체",
+    class_name: "심학2",
+    student_name: "허유주",
+    answers: {},
+    question_results: [],
+    total_questions: 12,
+    answered_count: 12,
+    correct_count: 7,
+    wrong_count: 5,
+    score: 15,
+    max_score: 28,
+    percentage: 58.3,
+    wrong_numbers: [5, 6, 8, 9, 11],
+    submitted_at: "2026-12-21T10:42:47.000Z",
+  },
+  {
+    id: "demo-omr-peer-2",
+    exam_key: "mt-g2-mini-01",
+    exam_title: "[심학2] 마더텅 고2 미니모고 1회차",
+    scope_label: "전체",
+    class_name: "심학2",
+    student_name: "김지후",
+    answers: {},
+    question_results: [],
+    total_questions: 12,
+    answered_count: 12,
+    correct_count: 4,
+    wrong_count: 8,
+    score: 8,
+    max_score: 28,
+    percentage: 33.3,
+    wrong_numbers: [3, 5, 6, 7, 8, 10, 11, 12],
+    submitted_at: "2026-12-21T10:42:54.000Z",
   },
 ];
 
@@ -143,13 +139,13 @@ export default async function ParentMobileReportPage({
   const isDemo = token === "demo";
 
   let student: { id: string; name: string; class_name: string | null } | null = null;
-  let records: DailyRecord[] = [];
-  let omrSubs: OmrSubmissionRow[] = [];
+  let allRecords: DailyRecord[] = [];
+  let allOmrSubmissions: OmrSubmissionRow[] = [];
 
   if (isDemo) {
     student = DEMO_STUDENT;
-    records = DEMO_RECORDS;
-    omrSubs = DEMO_OMR_SUBMISSIONS;
+    allRecords = DEMO_RECORDS;
+    allOmrSubmissions = DEMO_OMR_SUBMISSIONS;
   } else {
     if (!UUID_REGEX.test(token)) {
       notFound();
@@ -166,7 +162,6 @@ export default async function ParentMobileReportPage({
     }
 
     student = stuData;
-    const normCls = normalizeClassName(stuData.class_name);
 
     const [{ data: recData }, { data: omrData }] = await Promise.all([
       db
@@ -177,32 +172,48 @@ export default async function ParentMobileReportPage({
       db
         .from("omr_submissions")
         .select("*")
-        .eq("student_name", stuData.name)
-        .eq("class_name", normCls)
         .order("submitted_at", { ascending: false })
-        .limit(5),
+        .limit(300),
     ]);
 
-    records = (recData as DailyRecord[]) || [];
-    omrSubs = (omrData as OmrSubmissionRow[]) || [];
+    allRecords = (recData as DailyRecord[]) || [];
+    allOmrSubmissions = (omrData as OmrSubmissionRow[]) || [];
   }
 
   const clsId = normalizeClassName(student.class_name);
   const classDef = getClassDef(clsId);
-  const sortedAsc = [...records].sort((a, b) => a.record_date.localeCompare(b.record_date));
-  const sortedDesc = [...sortedAsc].reverse();
-  const latestRec = sortedDesc[0] || null;
+
+  // 정규 클리닉 기록은 2026-12-21(2주차 본교재 시작 회차)부터 표시·누적
+  const clinicRecordsAsc = allRecords
+    .filter((r) => r.record_date >= CLINIC_FEEDBACK_START_DATE)
+    .sort((a, b) => a.record_date.localeCompare(b.record_date));
+  const clinicRecordsDesc = [...clinicRecordsAsc].reverse();
+  const latestRec = clinicRecordsDesc[0] || null;
   const latestWeekLabel = latestRec?.week_label || "최근 학습";
+  const latestVocabSkipped = isVocabNotTaken(latestRec);
+
+  const omrAnalytics = buildStudentOmrAnalytics({
+    studentName: student.name,
+    className: clsId,
+    allSubmissions: allOmrSubmissions,
+  });
 
   const fb = buildAutoWeeklyFeedback({
     studentName: student.name,
     className: clsId,
     weekLabel: latestWeekLabel,
-    records: sortedAsc,
+    records: allRecords,
+    targetDate: latestRec?.record_date,
+    baselineDate: CLINIC_FEEDBACK_START_DATE,
+    omrSummary: omrAnalytics.latest,
   });
 
-  const recentChartRecords = sortedAsc.slice(-6);
-  const latestOmr = omrSubs[0] || null;
+  const recentVocabChart = clinicRecordsAsc.slice(-6);
+  const latestOmr = omrAnalytics.latest;
+  const omrDiff =
+    latestOmr && latestOmr.classAvgScore !== null
+      ? Number((latestOmr.score - latestOmr.classAvgScore).toFixed(1))
+      : null;
 
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#111113] selection:bg-[#111113] selection:text-white">
@@ -210,7 +221,7 @@ export default async function ParentMobileReportPage({
         {/* Demo Notice Strip */}
         {isDemo && (
           <div className="bg-[#FBF5EC] border-b border-[#F3E2C7] px-5 py-2 text-[11.5px] font-bold text-[#92400E] flex items-center justify-between gap-2">
-            <span>학부모 비로그인 화면 미리보기 (4회 누적 샘플)</span>
+            <span>학부모 비로그인 화면 미리보기 (12/21 첫 회차 샘플)</span>
             <span className="text-[10.5px] opacity-80">NO-LOGIN</span>
           </div>
         )}
@@ -269,18 +280,22 @@ export default async function ParentMobileReportPage({
               {fb.stats.attendanceStreak >= 2
                 ? `최근 ${fb.stats.attendanceStreak}회 연속 정상출석`
                 : latestRec
-                ? `최근 ${ATTENDANCE_META[latestRec.attendance].label}`
+                ? `금일 ${ATTENDANCE_META[latestRec.attendance].label}`
                 : "기록 대기"}
             </p>
           </div>
 
           <div className="p-4 border-b border-[#E9EBEF]">
-            <p className="text-[11px] font-bold text-[#71717A]">최근 1차 단어 테스트</p>
+            <p className="text-[11px] font-bold text-[#71717A]">1차 단어 테스트</p>
             <div className="flex items-baseline gap-1.5 mt-1">
               <p className="text-[22px] font-black text-[#111113]">
-                {latestRec ? `${latestRec.vocab_score}점` : "-"}
+                {!latestRec
+                  ? "-"
+                  : latestVocabSkipped
+                  ? "미응시"
+                  : `${latestRec.vocab_score}점`}
               </p>
-              {fb.stats.vocabDelta !== null && fb.stats.vocabDelta !== 0 && (
+              {!latestVocabSkipped && fb.stats.vocabDelta !== null && fb.stats.vocabDelta !== 0 && (
                 <span
                   className={`text-[11.5px] font-black ${
                     fb.stats.vocabDelta > 0 ? "text-[#166534]" : "text-[#DC2626]"
@@ -291,8 +306,10 @@ export default async function ParentMobileReportPage({
               )}
             </div>
             <p className="text-[11px] text-[#52525B] mt-0.5">
-              {fb.stats.avgVocab !== null
-                ? `누적 평균 ${fb.stats.avgVocab}점 (기준 90점)`
+              {latestVocabSkipped
+                ? "수요일 Day 1–6 (2배) 응시"
+                : fb.stats.avgVocab !== null
+                ? `평균 ${fb.stats.avgVocab}점 (통과 90점)`
                 : "90점 이상 1차 통과"}
             </p>
           </div>
@@ -314,33 +331,44 @@ export default async function ParentMobileReportPage({
           </div>
 
           <div className="p-4">
-            <p className="text-[11px] font-bold text-[#71717A]">최근 실전 OMR</p>
-            <p className="text-[20px] font-black text-[#111113] mt-1">
-              {latestOmr ? `${latestOmr.percentage}%` : "-"}
+            <p className="text-[11px] font-bold text-[#71717A]">
+              {latestOmr ? latestOmr.shortTitle : "미니모고 1회"}
             </p>
+            <div className="flex items-baseline gap-1 mt-1">
+              <p className="text-[22px] font-black text-[#111113]">
+                {latestOmr ? `${latestOmr.score}` : "-"}
+              </p>
+              {latestOmr && (
+                <span className="text-[12.5px] font-bold text-[#71717A]">
+                  / {latestOmr.maxScore}점
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-[#52525B] mt-0.5 truncate">
               {latestOmr
-                ? `${latestOmr.correct_count}/${latestOmr.total_questions}문항 (${latestOmr.score}/${latestOmr.max_score}점)`
+                ? `${latestOmr.correctCount}/${latestOmr.totalQuestions}문항${
+                    latestOmr.classAvgScore !== null ? ` · 평균 ${latestOmr.classAvgScore}점` : ""
+                  }`
                 : "응시 기록 대기"}
             </p>
           </div>
         </section>
 
         <main className="flex-1 divide-y divide-[#E9EBEF]">
-          {/* SECTION 01: CUMULATIVE TEACHER FEEDBACK */}
+          {/* SECTION 01: TEACHER CLINIC FEEDBACK */}
           <section className="px-5 py-6 space-y-4">
             <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
               <h2 className="text-[15px] font-black tracking-tight">
-                01. 담당 강사 주간·누적 피드백
+                01. 담당 강사 클리닉 피드백
               </h2>
-              <span className="text-[11px] font-bold text-[#71717A]">
-                {latestWeekLabel}
+              <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
+                {latestRec ? latestRec.record_date : latestWeekLabel}
               </span>
             </div>
 
             {!latestRec ? (
               <div className="bg-[#FAFAFB] border border-[#E9EBEF] p-4 text-[13px] text-[#52525B]">
-                이번 주 첫 출결·단어·클리닉 기록이 등록되면 담당 강사 맞춤 피드백이 자동으로 업데이트됩니다.
+                이번 회차 출결·단어·클리닉 기록이 등록되면 담당 강사 맞춤 피드백이 자동으로 업데이트됩니다.
               </div>
             ) : (
               <div className="space-y-3.5 text-[13.5px] leading-relaxed">
@@ -353,14 +381,14 @@ export default async function ParentMobileReportPage({
 
                 <div className="bg-[#FAFAFB] border-l-2 border-[#111113] px-4 py-3">
                   <p className="text-[11.5px] font-black text-[#111113] mb-1">
-                    단어 · 클리닉 정밀 진단
+                    단어 · 미니모고 · 클리닉 진단
                   </p>
                   <p className="text-[#27272A]">{fb.diagnosis}</p>
                 </div>
 
                 <div className="bg-[#EDF5F1]/65 border-l-2 border-[#166534] px-4 py-3">
                   <p className="text-[11.5px] font-black text-[#166534] mb-1">
-                    다음 주 처방 &amp; 가정 협조
+                    다음 회차 처방 &amp; 가정 협조
                   </p>
                   <p className="text-[#1F2937]">{fb.prescription}</p>
                 </div>
@@ -368,21 +396,216 @@ export default async function ParentMobileReportPage({
             )}
           </section>
 
-          {/* SECTION 02: VOCAB CUMULATIVE TREND */}
-          {recentChartRecords.length > 0 && (
+          {/* SECTION 02: MINI MOCK / OMR SCORE vs CLASS AVG + WRONG TYPES + SCORE TREND */}
+          {omrAnalytics.trend.length > 0 && latestOmr && (
+            <section className="px-5 py-6 space-y-4">
+              <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
+                <h2 className="text-[15px] font-black tracking-tight flex items-center gap-1.5">
+                  <BookOpen className="w-4 h-4" />
+                  02. {latestOmr.shortTitle} 성적 · 평균 · 오답 유형
+                </h2>
+                <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
+                  총 {omrAnalytics.trend.length}회 응시
+                </span>
+              </div>
+
+              {/* Score vs Class Average Comparison Box */}
+              <div className="grid grid-cols-3 border border-[#111113] divide-x divide-[#111113] text-center tabular-nums">
+                <div className="py-3.5 px-2 bg-[#111113] text-white">
+                  <p className="text-[10.5px] font-bold text-white/70">학생 점수</p>
+                  <p className="text-[20px] font-black mt-0.5">
+                    {latestOmr.score}
+                    <span className="text-[12px] font-bold text-white/70">/{latestOmr.maxScore}</span>
+                  </p>
+                  <p className="text-[10.5px] text-white/75 mt-0.5">
+                    {latestOmr.correctCount}/{latestOmr.totalQuestions}문항 ({latestOmr.percentage}%)
+                  </p>
+                </div>
+                <div className="py-3.5 px-2 bg-white">
+                  <p className="text-[10.5px] font-bold text-[#71717A]">
+                    {clsId} 반 평균
+                  </p>
+                  <p className="text-[20px] font-black text-[#111113] mt-0.5">
+                    {latestOmr.classAvgScore !== null ? latestOmr.classAvgScore : "-"}
+                    <span className="text-[12px] font-bold text-[#71717A]">
+                      /{latestOmr.maxScore}
+                    </span>
+                  </p>
+                  <p className="text-[10.5px] text-[#71717A] mt-0.5">
+                    {latestOmr.classAvgPct !== null ? `평균 ${latestOmr.classAvgPct}%` : ""} ({latestOmr.classCount}명)
+                  </p>
+                </div>
+                <div className="py-3.5 px-2 bg-[#FAFAFB]">
+                  <p className="text-[10.5px] font-bold text-[#71717A]">평균 대비</p>
+                  <p
+                    className={`text-[20px] font-black mt-0.5 ${
+                      omrDiff === null
+                        ? "text-[#111113]"
+                        : omrDiff >= 0
+                        ? "text-[#166534]"
+                        : "text-[#DC2626]"
+                    }`}
+                  >
+                    {omrDiff === null
+                      ? "-"
+                      : omrDiff > 0
+                      ? `+${omrDiff}점`
+                      : `${omrDiff}점`}
+                  </p>
+                  <p className="text-[10.5px] text-[#71717A] mt-0.5">
+                    {latestOmr.shortTitle}
+                  </p>
+                </div>
+              </div>
+
+              {/* Wrong Question Types Summary */}
+              <div className="border border-[#E9EBEF] bg-[#FAFAFB] p-4 space-y-2.5">
+                <p className="text-[12px] font-black text-[#111113]">
+                  틀린 유형 분석 ({latestOmr.wrongNumbers.length}문항 오답)
+                </p>
+                {latestOmr.wrongTypeCounts.length === 0 ? (
+                  <p className="text-[12.5px] font-bold text-[#166534]">
+                    전 문항 정답 — 모든 유형을 정확히 해결했습니다!
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {latestOmr.wrongTypeCounts.map((wt) => (
+                      <span
+                        key={wt.type}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FCF2F1] border border-[#FECACA] text-[#B91C1C] text-[12px] font-bold"
+                      >
+                        <span>{wt.type}</span>
+                        <span className="px-1 bg-[#DC2626] text-white text-[10px] font-black tabular-nums">
+                          {wt.count}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {omrAnalytics.latestRaw &&
+                  (omrAnalytics.latestRaw.question_results || []).filter((r) => !r.isCorrect)
+                    .length > 0 && (
+                    <div className="pt-2 border-t border-[#E4E4E7] flex flex-wrap gap-1.5 tabular-nums">
+                      {(omrAnalytics.latestRaw.question_results || [])
+                        .filter((r) => !r.isCorrect)
+                        .map((w) => (
+                          <span
+                            key={w.num}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-[#E4E4E7] text-[#3F3F46] text-[11px] font-semibold"
+                          >
+                            <strong className="text-[#111113]">
+                              {String(w.num).padStart(2, "0")}번
+                            </strong>
+                            <span className="text-[#71717A]">{w.type}</span>
+                            <span className="text-[#DC2626] font-bold">
+                              ({w.studentAnswer ? CIRCLED_NUMS[w.studentAnswer] : "무"}→
+                              {CIRCLED_NUMS[w.correctAnswer]})
+                            </span>
+                          </span>
+                        ))}
+                    </div>
+                  )}
+              </div>
+
+              {/* Multi-Round OMR Score Trend Chart (auto-grows as Round 2, 3, 4... are added) */}
+              <div className="border border-[#E9EBEF] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12px] font-black text-[#111113] flex items-center gap-1.5">
+                    <TrendingUp className="w-3.5 h-3.5" />
+                    회차별 미니모고 성적 추이
+                  </p>
+                  <div className="flex items-center gap-2.5 text-[10.5px] font-bold text-[#71717A]">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 bg-[#111113] inline-block" /> 학생 점수
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 bg-[#D4D4D8] inline-block" /> 반 평균
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  className="grid gap-3 items-end pt-2"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(2, omrAnalytics.trend.length)}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {omrAnalytics.trend.map((pt) => {
+                    const stuH = Math.max(
+                      10,
+                      Math.round(((pt.score || 0) / Math.max(1, pt.maxScore)) * 100)
+                    );
+                    const avgH =
+                      pt.classAvgScore !== null
+                        ? Math.max(
+                            10,
+                            Math.round((pt.classAvgScore / Math.max(1, pt.maxScore)) * 100)
+                          )
+                        : 0;
+                    return (
+                      <div key={pt.id} className="flex flex-col items-center gap-1.5 tabular-nums">
+                        <div className="flex items-end justify-center gap-1.5 h-[108px] w-full">
+                          <div className="flex flex-col items-center gap-1">
+                            <span className="text-[11px] font-black text-[#111113]">
+                              {pt.score}
+                            </span>
+                            <div
+                              className="w-7 sm:w-8 bg-[#111113]"
+                              style={{ height: `${stuH}px` }}
+                            />
+                          </div>
+                          {pt.classAvgScore !== null && (
+                            <div className="flex flex-col items-center gap-1">
+                              <span className="text-[10.5px] font-bold text-[#71717A]">
+                                {pt.classAvgScore}
+                              </span>
+                              <div
+                                className="w-7 sm:w-8 bg-[#D4D4D8]"
+                                style={{ height: `${avgH}px` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-center leading-tight">
+                          <p className="text-[11px] font-black text-[#111113]">
+                            {pt.shortTitle}
+                          </p>
+                          <p className="text-[10px] text-[#71717A]">
+                            /{pt.maxScore}점
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {omrAnalytics.trend.length === 1 && (
+                    <div className="flex flex-col items-center justify-end h-full pb-6 text-center border border-dashed border-[#E4E4E7] p-3">
+                      <p className="text-[11px] font-bold text-[#A1A1AA]">다음 회차(2회~)</p>
+                      <p className="text-[10px] text-[#A1A1AA] mt-0.5">
+                        응시 시 추이 자동 누적
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* SECTION 03: VOCAB CUMULATIVE TREND (12/21~) */}
+          {recentVocabChart.length > 0 && (
             <section className="px-5 py-6 space-y-4">
               <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
                 <h2 className="text-[15px] font-black tracking-tight flex items-center gap-1.5">
                   <TrendingUp className="w-4 h-4" />
-                  02. 단어 테스트 누적 추이
+                  03. 단어 테스트 추이
                 </h2>
                 <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
-                  최근 {recentChartRecords.length}회 · 통과 기준 90점
+                  12/21~ · 통과 기준 90점
                 </span>
               </div>
 
               <div className="relative pt-4 pb-2">
-                {/* 90-point reference line */}
                 <div
                   className="absolute left-0 right-0 border-t border-dashed border-[#A1A1AA] pointer-events-none flex justify-end"
                   style={{ bottom: "calc(38px + 0.9 * 110px)" }}
@@ -392,28 +615,38 @@ export default async function ParentMobileReportPage({
                   </span>
                 </div>
 
-                <div className="grid gap-3 items-end" style={{ gridTemplateColumns: `repeat(${recentChartRecords.length}, minmax(0, 1fr))` }}>
-                  {recentChartRecords.map((rec) => {
-                    const score = rec.attendance === "absent" ? 0 : rec.vocab_score;
+                <div
+                  className="grid gap-3 items-end"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(2, recentVocabChart.length)}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {recentVocabChart.map((rec) => {
+                    const skipped = isVocabNotTaken(rec);
+                    const score = rec.attendance === "absent" || skipped ? 0 : rec.vocab_score;
                     const barHeight = Math.max(8, Math.round((score / 100) * 110));
                     const passed = score >= 90;
                     return (
                       <div key={rec.id} className="flex flex-col items-center gap-1.5 tabular-nums">
                         <span
                           className={`text-[12px] font-black ${
-                            rec.attendance === "absent"
+                            rec.attendance === "absent" || skipped
                               ? "text-[#A1A1AA]"
                               : passed
                               ? "text-[#111113]"
                               : "text-[#B45309]"
                           }`}
                         >
-                          {rec.attendance === "absent" ? "결석" : `${score}`}
+                          {rec.attendance === "absent"
+                            ? "결석"
+                            : skipped
+                            ? "미응시"
+                            : `${score}`}
                         </span>
                         <div className="w-full h-[110px] flex items-end justify-center">
                           <div
                             className={`w-8 sm:w-10 transition-all ${
-                              rec.attendance === "absent"
+                              rec.attendance === "absent" || skipped
                                 ? "bg-[#E4E4E7]"
                                 : passed
                                 ? "bg-[#111113]"
@@ -433,153 +666,90 @@ export default async function ParentMobileReportPage({
                       </div>
                     );
                   })}
+
+                  {recentVocabChart.length === 1 && (
+                    <div className="flex flex-col items-center justify-end h-[135px] pb-4 text-center border border-dashed border-[#E4E4E7] p-3">
+                      <p className="text-[11px] font-bold text-[#A1A1AA]">다음 회차</p>
+                      <p className="text-[10px] text-[#A1A1AA] mt-0.5">점수 자동 누적</p>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
           )}
 
-          {/* SECTION 03: RECENT OMR EXAMS & WRONG QUESTIONS */}
-          {omrSubs.length > 0 && (
-            <section className="px-5 py-6 space-y-4">
-              <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
-                <h2 className="text-[15px] font-black tracking-tight flex items-center gap-1.5">
-                  <BookOpen className="w-4 h-4" />
-                  03. 실전 모의고사 · OMR 결과
-                </h2>
-                <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
-                  최근 {omrSubs.length}건
-                </span>
-              </div>
-
-              <div className="space-y-3">
-                {omrSubs.map((sub) => {
-                  const wrongDetails = (sub.question_results || []).filter((r) => !r.isCorrect);
-                  return (
-                    <div
-                      key={sub.id}
-                      className="border border-[#E9EBEF] p-4 space-y-2.5 bg-[#FAFAFB]"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-[13.5px] font-black text-[#111113]">
-                            {sub.exam_title}
-                          </p>
-                          <p className="text-[11px] text-[#71717A] mt-0.5 tabular-nums">
-                            범위 {sub.scope_label} ·{" "}
-                            {new Date(sub.submitted_at).toLocaleDateString("ko-KR", {
-                              month: "long",
-                              day: "numeric",
-                            })}
-                          </p>
-                        </div>
-                        <div className="text-right tabular-nums shrink-0">
-                          <span className="inline-block px-2.5 py-1 bg-[#111113] text-white text-[12px] font-black">
-                            {sub.correct_count}/{sub.total_questions} ({sub.percentage}%)
-                          </span>
-                          <p className="text-[10.5px] text-[#71717A] mt-0.5">
-                            {sub.score} / {sub.max_score}점
-                          </p>
-                        </div>
-                      </div>
-
-                      {wrongDetails.length === 0 ? (
-                        <p className="text-[12px] font-bold text-[#166534]">
-                          전 문항 정답 — 완벽하게 소화했습니다!
-                        </p>
-                      ) : (
-                        <div className="space-y-1.5 pt-1 border-t border-[#E4E4E7]">
-                          <p className="text-[11px] font-bold text-[#52525B]">
-                            집중 복습 오답 문항 ({wrongDetails.length}문항)
-                          </p>
-                          <div className="flex flex-wrap gap-1.5 tabular-nums">
-                            {wrongDetails.map((w) => (
-                              <span
-                                key={w.num}
-                                className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[#FECACA] text-[#B91C1C] text-[11.5px] font-bold"
-                              >
-                                <span>{String(w.num).padStart(2, "0")}번</span>
-                                <span className="text-[10.5px] text-[#71717A] font-medium">
-                                  {w.type}
-                                </span>
-                                <span className="text-[10.5px]">
-                                  ({w.studentAnswer ? CIRCLED_NUMS[w.studentAnswer] : "무"}→{CIRCLED_NUMS[w.correctAnswer]})
-                                </span>
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* SECTION 04: RECENT SESSION LEDGER */}
-          {sortedDesc.length > 0 && (
+          {/* SECTION 04: RECENT SESSION LEDGER (12/21~) */}
+          {clinicRecordsDesc.length > 0 && (
             <section className="px-5 py-6 space-y-3">
               <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
                 <h2 className="text-[15px] font-black tracking-tight flex items-center gap-1.5">
                   <Calendar className="w-4 h-4" />
-                  04. 회차별 누적 학습 기록
+                  04. 회차별 학습 기록
                 </h2>
                 <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
-                  총 {sortedDesc.length}회
+                  {clinicRecordsDesc.length}회 기록
                 </span>
               </div>
 
               <div className="divide-y divide-[#E9EBEF]">
-                {sortedDesc.slice(0, 8).map((rec) => (
-                  <div key={rec.id} className="py-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 tabular-nums">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[13px] font-black text-[#111113]">
-                          {rec.record_date.slice(5).replace("-", "/")}
-                        </span>
-                        <span className="text-[11px] font-semibold text-[#71717A]">
-                          {rec.week_label}
-                        </span>
+                {clinicRecordsDesc.slice(0, 8).map((rec) => {
+                  const skipped = isVocabNotTaken(rec);
+                  return (
+                    <div key={rec.id} className="py-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 tabular-nums">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[13px] font-black text-[#111113]">
+                            {rec.record_date.slice(5).replace("-", "/")}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#71717A]">
+                            {rec.week_label}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold flex-wrap justify-end">
+                          <span className="px-1.5 py-0.5 bg-[#F4F4F5] text-[#111113]">
+                            {ATTENDANCE_META[rec.attendance].label}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 ${
+                              skipped
+                                ? "bg-[#F4F4F5] text-[#71717A]"
+                                : rec.vocab_score >= 90
+                                ? "bg-[#EDF5F1] text-[#166534]"
+                                : "bg-[#FBF5EC] text-[#92400E]"
+                            }`}
+                          >
+                            {skipped
+                              ? "단어 미응시"
+                              : `단어 ${rec.vocab_score}점${
+                                  rec.retest_completed && rec.retest_score
+                                    ? ` → 재시 ${rec.retest_score}`
+                                    : ""
+                                }`}
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-[#F4F4F5] text-[#3F3F46]">
+                            과제 {HOMEWORK_META[rec.homework_status].label}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 ${
+                              rec.clinic_grade === "A"
+                                ? "bg-[#111113] text-white"
+                                : rec.clinic_grade === "B"
+                                ? "bg-[#F4F4F5] text-[#111113]"
+                                : "bg-[#FCF2F1] text-[#DC2626]"
+                            }`}
+                          >
+                            클리닉 {rec.clinic_grade}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                        <span className="px-1.5 py-0.5 bg-[#F4F4F5] text-[#111113]">
-                          {ATTENDANCE_META[rec.attendance].label}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 ${
-                            rec.vocab_score >= 90
-                              ? "bg-[#EDF5F1] text-[#166534]"
-                              : "bg-[#FBF5EC] text-[#92400E]"
-                          }`}
-                        >
-                          단어 {rec.vocab_score}점
-                          {rec.retest_completed && rec.retest_score
-                            ? ` → 재시 ${rec.retest_score}`
-                            : ""}
-                        </span>
-                        <span className="px-1.5 py-0.5 bg-[#F4F4F5] text-[#3F3F46]">
-                          과제 {HOMEWORK_META[rec.homework_status].label}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 ${
-                            rec.clinic_grade === "A"
-                              ? "bg-[#111113] text-white"
-                              : rec.clinic_grade === "B"
-                              ? "bg-[#F4F4F5] text-[#111113]"
-                              : "bg-[#FCF2F1] text-[#DC2626]"
-                          }`}
-                        >
-                          클리닉 {rec.clinic_grade}
-                        </span>
-                      </div>
+                      {rec.memo?.trim() && (
+                        <p className="text-[12px] text-[#52525B] leading-relaxed">
+                          · {rec.memo.trim()}
+                        </p>
+                      )}
                     </div>
-                    {rec.memo?.trim() && (
-                      <p className="text-[12px] text-[#52525B] leading-relaxed">
-                        · {rec.memo.trim()}
-                      </p>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}

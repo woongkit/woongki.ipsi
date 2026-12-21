@@ -1266,3 +1266,149 @@ export function gradeOmrSubmission(
     wrongNumbers,
   };
 }
+
+export interface OmrTrendPoint {
+  id: string;
+  examKey: string;
+  shortTitle: string;
+  examTitle: string;
+  scopeLabel: string;
+  score: number;
+  maxScore: number;
+  correctCount: number;
+  totalQuestions: number;
+  percentage: number;
+  classAvgScore: number | null;
+  classAvgPct: number | null;
+  classCount: number;
+  wrongTypeCounts: Array<{ type: string; count: number }>;
+  wrongNumbers: number[];
+  submittedAt: string;
+}
+
+export function getOmrShortLabel(examKey?: string | null, examTitle?: string | null): string {
+  if (examKey === "mt-g2-mini-01") return "미니모고 1회";
+  if (examKey === "mt-g2-mini-02") return "미니모고 2회";
+  const m = (examTitle || "").match(/미니모고\s*(\d+)\s*회/);
+  if (m) return `미니모고 ${m[1]}회`;
+  if (examKey === "antifreeze-vol1") return "ANTIFREEZE VOL.1";
+  return (examTitle || "실전 OMR").replace(/^\[[^\]]+\]\s*/, "").trim();
+}
+
+export function extractWrongTypeCounts(sub: OmrSubmissionRow): Array<{ type: string; count: number }> {
+  const counts = new Map<string, number>();
+  const results = Array.isArray(sub.question_results) ? sub.question_results : [];
+  if (results.length > 0) {
+    for (const r of results) {
+      if (!r.isCorrect) {
+        const key = (r.type || "기타").trim();
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    }
+  } else if (Array.isArray(sub.wrong_numbers) && sub.wrong_numbers.length > 0) {
+    const examSet = getOmrExamSet(sub.exam_key);
+    for (const num of sub.wrong_numbers) {
+      const q = examSet?.questions.find((item) => item.num === num);
+      const key = (q?.type || "기타").trim();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+  }
+  return Array.from(counts.entries())
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+}
+
+export function buildStudentOmrAnalytics(params: {
+  studentName: string;
+  className: string;
+  allSubmissions: OmrSubmissionRow[];
+}): {
+  latest: OmrTrendPoint | null;
+  trend: OmrTrendPoint[];
+  latestRaw: OmrSubmissionRow | null;
+  studentSubmissionsDesc: OmrSubmissionRow[];
+  cumulativeWrongTypes: Array<{ type: string; count: number }>;
+} {
+  const { studentName, className, allSubmissions } = params;
+
+  // Match submissions for this student (preferring same class, fallback to name match if student mis-selected class)
+  const exactMatches = allSubmissions.filter(
+    (s) => s.student_name === studentName && s.class_name === className
+  );
+  const studentSubs =
+    exactMatches.length > 0
+      ? exactMatches
+      : allSubmissions.filter((s) => s.student_name === studentName);
+
+  const studentSubmissionsDesc = [...studentSubs].sort((a, b) =>
+    b.submitted_at.localeCompare(a.submitted_at)
+  );
+
+  // Deduplicate by exam_key keeping the latest submission per exam for trend chart
+  const latestByExam = new Map<string, OmrSubmissionRow>();
+  for (const sub of studentSubmissionsDesc) {
+    if (!latestByExam.has(sub.exam_key)) {
+      latestByExam.set(sub.exam_key, sub);
+    }
+  }
+
+  const orderedAsc = Array.from(latestByExam.values()).sort((a, b) =>
+    a.submitted_at.localeCompare(b.submitted_at)
+  );
+
+  const trend: OmrTrendPoint[] = orderedAsc.map((sub) => {
+    const peers = allSubmissions.filter(
+      (p) => p.exam_key === sub.exam_key && p.scope_label === sub.scope_label
+    );
+    const classPeers = peers.filter((p) => p.class_name === className);
+    const pool = classPeers.length > 0 ? classPeers : peers;
+    const classCount = pool.length;
+    const classAvgScore =
+      classCount > 0
+        ? Number((pool.reduce((acc, p) => acc + Number(p.score || 0), 0) / classCount).toFixed(1))
+        : null;
+    const classAvgPct =
+      classCount > 0
+        ? Number(
+            (pool.reduce((acc, p) => acc + Number(p.percentage || 0), 0) / classCount).toFixed(1)
+          )
+        : null;
+
+    return {
+      id: sub.id,
+      examKey: sub.exam_key,
+      shortTitle: getOmrShortLabel(sub.exam_key, sub.exam_title),
+      examTitle: sub.exam_title,
+      scopeLabel: sub.scope_label,
+      score: Number(sub.score || 0),
+      maxScore: Number(sub.max_score || 0),
+      correctCount: Number(sub.correct_count || 0),
+      totalQuestions: Number(sub.total_questions || 0),
+      percentage: Number(sub.percentage || 0),
+      classAvgScore,
+      classAvgPct,
+      classCount,
+      wrongTypeCounts: extractWrongTypeCounts(sub),
+      wrongNumbers: sub.wrong_numbers || [],
+      submittedAt: sub.submitted_at,
+    };
+  });
+
+  const cumMap = new Map<string, number>();
+  for (const pt of trend) {
+    for (const wt of pt.wrongTypeCounts) {
+      cumMap.set(wt.type, (cumMap.get(wt.type) || 0) + wt.count);
+    }
+  }
+  const cumulativeWrongTypes = Array.from(cumMap.entries())
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+
+  return {
+    latest: trend[trend.length - 1] || null,
+    trend,
+    latestRaw: studentSubmissionsDesc[0] || null,
+    studentSubmissionsDesc,
+    cumulativeWrongTypes,
+  };
+}

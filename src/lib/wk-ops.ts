@@ -415,6 +415,37 @@ export function getMonthlyAttendanceCount(
   return { attended, late, absent, earlyLeave, total: mine.length };
 }
 
+export const CLINIC_FEEDBACK_START_DATE = "2026-12-21";
+
+export interface FeedbackOmrSummary {
+  examKey: string;
+  shortTitle: string; // e.g. '미니모고 1회'
+  score: number;
+  maxScore: number;
+  correctCount: number;
+  totalQuestions: number;
+  percentage: number;
+  classAvgScore: number | null;
+  classAvgPct: number | null;
+  classCount: number;
+  wrongTypeCounts: Array<{ type: string; count: number }>;
+  wrongNumbers: number[];
+}
+
+export function getShortExamLabel(examKey?: string | null, examTitle?: string | null): string {
+  if (examKey === "mt-g2-mini-01") return "미니모고 1회";
+  if (examKey === "mt-g2-mini-02") return "미니모고 2회";
+  const m = (examTitle || "").match(/미니모고\s*(\d+)\s*회/);
+  if (m) return `미니모고 ${m[1]}회`;
+  if (examKey === "antifreeze-vol1") return "ANTIFREEZE VOL.1";
+  return (examTitle || "실전 OMR").replace(/^\[[^\]]+\]\s*/, "").trim();
+}
+
+export function isVocabNotTaken(rec?: DailyRecord | null): boolean {
+  if (!rec) return false;
+  return /단어장\s*미구매|단어\s*미응시/.test(rec.memo || "");
+}
+
 function stableHash(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -438,8 +469,11 @@ export function buildAutoWeeklyFeedback(params: {
   className: string;
   weekLabel: string;
   records: DailyRecord[];
+  targetDate?: string;
+  baselineDate?: string;
   variantOffset?: number;
   reportUrl?: string;
+  omrSummary?: FeedbackOmrSummary | null;
 }): {
   attitude: string;
   diagnosis: string;
@@ -463,21 +497,35 @@ export function buildAutoWeeklyFeedback(params: {
     className,
     weekLabel,
     records,
+    targetDate,
+    baselineDate = CLINIC_FEEDBACK_START_DATE,
     variantOffset = 0,
     reportUrl,
+    omrSummary,
   } = params;
-  const sortedDesc = [...records].sort((a, b) => b.record_date.localeCompare(a.record_date));
-  const rec = sortedDesc.find((r) => r.week_label === weekLabel) || sortedDesc[0] || null;
+
+  // 정규 클리닉 피드백은 baselineDate(2026-12-21) 회차부터 누적 시작 (이전 OT 출결 기록은 비교 대상에서 제외)
+  const scopedRecords = baselineDate
+    ? records.filter((r) => r.record_date >= baselineDate)
+    : [...records];
+  const sortedDesc = [...scopedRecords].sort((a, b) => b.record_date.localeCompare(a.record_date));
+  const rec =
+    (targetDate ? sortedDesc.find((r) => r.record_date === targetDate) : undefined) ||
+    sortedDesc.find((r) => r.week_label === weekLabel) ||
+    sortedDesc[0] ||
+    null;
+
   const ym = rec ? rec.record_date.slice(0, 7) : new Date().toISOString().slice(0, 7);
   const mNum = Number(ym.split("-")[1] || 12);
+  // 월 누적 출석은 당월 전체 기록 기준
   const mStats = rec
-    ? getMonthlyAttendanceCount(rec.student_id, sortedDesc, ym)
+    ? getMonthlyAttendanceCount(rec.student_id, records, ym)
     : { attended: 0, late: 0, absent: 0, earlyLeave: 0, total: 0 };
 
   if (!rec) {
     return {
       attitude: `${studentName} 학생의 ${weekLabel} 출결 기록이 아직 입력되지 않았습니다.`,
-      diagnosis: "단어·과제·클리닉 기록 저장 시 누적 이력과 함께 자동으로 생성됩니다.",
+      diagnosis: "단어·과제·클리닉 기록 저장 시 자동으로 생성됩니다.",
       prescription: "기록 동기화 후 맞춤 처방 멘트가 표시됩니다.",
       fullKakaoText: "",
       latest: null,
@@ -495,14 +543,15 @@ export function buildAutoWeeklyFeedback(params: {
     };
   }
 
-  // Chronological history up to and including `rec`
-  const historyAsc = [...records]
+  // Chronological history up to and including `rec` (only >= baselineDate)
+  const historyAsc = [...scopedRecords]
     .filter((r) => r.record_date <= rec.record_date)
     .sort((a, b) => a.record_date.localeCompare(b.record_date));
   const curIdx = historyAsc.findIndex((r) => r.id === rec.id);
   const upToCurrent = curIdx >= 0 ? historyAsc.slice(0, curIdx + 1) : [rec];
   const prevRecords = upToCurrent.slice(0, -1);
   const prev = prevRecords[prevRecords.length - 1] || null;
+  const vocabSkipped = isVocabNotTaken(rec);
 
   // Consecutive streaks (counting backward from `rec`)
   let attendanceStreak = 0;
@@ -523,16 +572,18 @@ export function buildAutoWeeklyFeedback(params: {
     else break;
   }
 
-  const nonAbsentHistory = upToCurrent.filter((r) => r.attendance !== "absent");
+  const validVocabHistory = upToCurrent.filter(
+    (r) => r.attendance !== "absent" && !isVocabNotTaken(r)
+  );
   let vocabPassStreak = 0;
-  for (let i = nonAbsentHistory.length - 1; i >= 0; i--) {
-    if (nonAbsentHistory[i].vocab_score >= 90) vocabPassStreak += 1;
+  for (let i = validVocabHistory.length - 1; i >= 0; i--) {
+    if (validVocabHistory[i].vocab_score >= 90) vocabPassStreak += 1;
     else break;
   }
 
   let vocabFailStreak = 0;
-  for (let i = nonAbsentHistory.length - 1; i >= 0; i--) {
-    if (nonAbsentHistory[i].vocab_score < 90) vocabFailStreak += 1;
+  for (let i = validVocabHistory.length - 1; i >= 0; i--) {
+    if (validVocabHistory[i].vocab_score < 90) vocabFailStreak += 1;
     else break;
   }
 
@@ -542,16 +593,17 @@ export function buildAutoWeeklyFeedback(params: {
     else break;
   }
 
-  const prevNonAbsent = [...prevRecords].reverse().find((r) => r.attendance !== "absent") || null;
+  const prevValidVocab =
+    [...prevRecords].reverse().find((r) => r.attendance !== "absent" && !isVocabNotTaken(r)) || null;
   const vocabDelta =
-    rec.attendance !== "absent" && prevNonAbsent
-      ? rec.vocab_score - prevNonAbsent.vocab_score
+    rec.attendance !== "absent" && !vocabSkipped && prevValidVocab
+      ? rec.vocab_score - prevValidVocab.vocab_score
       : null;
 
   const avgVocab =
-    nonAbsentHistory.length > 0
+    validVocabHistory.length > 0
       ? Math.round(
-          (nonAbsentHistory.reduce((acc, r) => acc + r.vocab_score, 0) / nonAbsentHistory.length) *
+          (validVocabHistory.reduce((acc, r) => acc + r.vocab_score, 0) / validVocabHistory.length) *
             10
         ) / 10
       : null;
@@ -701,84 +753,90 @@ export function buildAutoWeeklyFeedback(params: {
   // 2. 단어 · 클리닉 정밀 진단 (누적 점수 변화·연속 통과·등급 추이 반영)
   const diagParts: string[] = [];
   if (rec.attendance !== "absent") {
-    const deltaPhrase =
-      vocabDelta === null
-        ? ""
-        : vocabDelta > 0
-        ? `(직전 대비 +${vocabDelta}점)`
-        : vocabDelta < 0
-        ? `(직전 대비 ${vocabDelta}점)`
-        : "(직전과 동일)";
-
-    if (rec.vocab_score >= 90) {
-      if (vocabPassStreak >= 3) {
-        diagParts.push(
-          pickVariant(
-            [
-              `단어 테스트는 금일도 ${rec.vocab_score}점${deltaPhrase}으로 통과하며 최근 ${vocabPassStreak}회 연속 1차 통과(누적 평균 ${avgVocab}점)를 이어가고 있습니다.`,
-              `어휘 관리가 매우 탄탄합니다. 최근 ${vocabPassStreak}회 연속 90점 이상을 기록 중이며, 오늘도 1차 ${rec.vocab_score}점으로 여유 있게 통과했습니다.`,
-              `금일도 지난 회차들과 마찬가지로 1차 단어 테스트를 ${rec.vocab_score}점으로 깔끔히 통과해 ${vocabPassStreak}회 연속 합격 흐름을 유지했습니다.`,
-            ],
-            seed,
-            3
-          )
-        );
-      } else if (vocabPassStreak === 2) {
-        diagParts.push(
-          pickVariant(
-            [
-              `단어 테스트는 지난번(${prevNonAbsent?.vocab_score}점)에 이어 금일도 ${rec.vocab_score}점${deltaPhrase}으로 1차 통과(90점 기준)를 유지했습니다.`,
-              `금일도 지난번과 마찬가지로 1차 단어 테스트를 ${rec.vocab_score}점으로 가볍게 통과하며 안정된 어휘 암기력을 보여주었습니다.`,
-              `지난 시간에 이어 오늘도 1차 단어 ${rec.vocab_score}점을 받아 두 회차 연속 깔끔하게 통과했습니다.`,
-            ],
-            seed,
-            3
-          )
-        );
-      } else if (prevNonAbsent && prevNonAbsent.vocab_score < 90) {
-        diagParts.push(
-          pickVariant(
-            [
-              `지난 시간 단어 재시험 대상(${prevNonAbsent.vocab_score}점)이었으나 금일은 1차에서 바로 ${rec.vocab_score}점${deltaPhrase}으로 통과하며 확실한 반등을 만들었습니다.`,
-              `직전 회차의 아쉬움을 딛고 오늘은 1차 단어 테스트에서 ${rec.vocab_score}점을 기록해 바로 통과했습니다. 암기 집중도가 크게 올라왔습니다.`,
-            ],
-            seed,
-            3
-          )
-        );
-      } else {
-        diagParts.push(
-          pickVariant(
-            [
-              `단어 테스트는 100점 만점에 ${rec.vocab_score}점으로 1차 통과(90점 기준)했습니다.`,
-              `금일 1차 단어 테스트에서 ${rec.vocab_score}점을 받아 기준 점수(90점)를 안정적으로 통과했습니다.`,
-            ],
-            seed,
-            3
-          )
-        );
-      }
-    } else if (rec.retest_completed) {
-      const repeatPrefix =
-        vocabFailStreak >= 2
-          ? `지난 회차에 이어 금일도 1차 단어 점수가 ${rec.vocab_score}점으로 기준에 못 미쳤으나, `
-          : `1차 단어 테스트 ${rec.vocab_score}점으로 재시험을 진행하여 `;
-      if (rec.retest_score !== null && rec.retest_score >= 90) {
-        diagParts.push(`${repeatPrefix}재시험에서 ${rec.retest_score}점으로 확실히 보완·통과 완료했습니다.`);
-      } else {
-        const reason = rec.retest_reason?.trim()
-          ? ` (${rec.retest_reason.trim()})`
-          : " (오답 집중 정리로 보완)";
-        diagParts.push(
-          `${repeatPrefix}재시험(${rec.retest_score ?? "-"}점) 및 보완 조치${reason}를 마치고 완료 처리했습니다.`
-        );
-      }
-    } else {
+    if (vocabSkipped) {
       diagParts.push(
-        vocabFailStreak >= 2
-          ? `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${rec.vocab_score}점)으로 재시험 대상이며, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
-          : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 단어 재시험 대상이며 현재 보완 진행 예정입니다.`
+        `금일은 단어장 미지참으로 단어 테스트를 미응시하여, 다음 수업(수요일)에 2배 범위(Day 01–06)를 함께 응시하도록 안내했습니다.`
       );
+    } else {
+      const deltaPhrase =
+        vocabDelta === null
+          ? ""
+          : vocabDelta > 0
+          ? `(직전 대비 +${vocabDelta}점)`
+          : vocabDelta < 0
+          ? `(직전 대비 ${vocabDelta}점)`
+          : "(직전과 동일)";
+
+      if (rec.vocab_score >= 90) {
+        if (vocabPassStreak >= 3) {
+          diagParts.push(
+            pickVariant(
+              [
+                `단어 테스트는 금일도 ${rec.vocab_score}점${deltaPhrase}으로 통과하며 최근 ${vocabPassStreak}회 연속 1차 통과(누적 평균 ${avgVocab}점)를 이어가고 있습니다.`,
+                `어휘 관리가 매우 탄탄합니다. 최근 ${vocabPassStreak}회 연속 90점 이상을 기록 중이며, 오늘도 1차 ${rec.vocab_score}점으로 여유 있게 통과했습니다.`,
+                `금일도 지난 회차들과 마찬가지로 1차 단어 테스트를 ${rec.vocab_score}점으로 깔끔히 통과해 ${vocabPassStreak}회 연속 합격 흐름을 유지했습니다.`,
+              ],
+              seed,
+              3
+            )
+          );
+        } else if (vocabPassStreak === 2) {
+          diagParts.push(
+            pickVariant(
+              [
+                `단어 테스트는 지난번(${prevValidVocab?.vocab_score}점)에 이어 금일도 ${rec.vocab_score}점${deltaPhrase}으로 1차 통과(90점 기준)를 유지했습니다.`,
+                `금일도 지난번과 마찬가지로 1차 단어 테스트를 ${rec.vocab_score}점으로 가볍게 통과하며 안정된 어휘 암기력을 보여주었습니다.`,
+                `지난 시간에 이어 오늘도 1차 단어 ${rec.vocab_score}점을 받아 두 회차 연속 깔끔하게 통과했습니다.`,
+              ],
+              seed,
+              3
+            )
+          );
+        } else if (prevValidVocab && prevValidVocab.vocab_score < 90) {
+          diagParts.push(
+            pickVariant(
+              [
+                `지난 시간 단어 재시험 대상(${prevValidVocab.vocab_score}점)이었으나 금일은 1차에서 바로 ${rec.vocab_score}점${deltaPhrase}으로 통과하며 확실한 반등을 만들었습니다.`,
+                `직전 회차의 아쉬움을 딛고 오늘은 1차 단어 테스트에서 ${rec.vocab_score}점을 기록해 바로 통과했습니다. 암기 집중도가 크게 올라왔습니다.`,
+              ],
+              seed,
+              3
+            )
+          );
+        } else {
+          diagParts.push(
+            pickVariant(
+              [
+                `단어 테스트는 100점 만점에 ${rec.vocab_score}점으로 1차 통과(90점 기준)했습니다.`,
+                `금일 1차 단어 테스트에서 ${rec.vocab_score}점을 받아 기준 점수(90점)를 안정적으로 통과했습니다.`,
+              ],
+              seed,
+              3
+            )
+          );
+        }
+      } else if (rec.retest_completed) {
+        const repeatPrefix =
+          vocabFailStreak >= 2
+            ? `지난 회차에 이어 금일도 1차 단어 점수가 ${rec.vocab_score}점으로 기준에 못 미쳤으나, `
+            : `1차 단어 테스트 ${rec.vocab_score}점으로 재시험을 진행하여 `;
+        if (rec.retest_score !== null && rec.retest_score >= 90) {
+          diagParts.push(`${repeatPrefix}재시험에서 ${rec.retest_score}점으로 확실히 보완·통과 완료했습니다.`);
+        } else {
+          const reason = rec.retest_reason?.trim()
+            ? ` (${rec.retest_reason.trim()})`
+            : " (오답 집중 정리로 보완)";
+          diagParts.push(
+            `${repeatPrefix}재시험(${rec.retest_score ?? "-"}점) 및 보완 조치${reason}를 마치고 완료 처리했습니다.`
+          );
+        }
+      } else {
+        diagParts.push(
+          vocabFailStreak >= 2
+            ? `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${rec.vocab_score}점)으로 재시험 대상이며, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
+            : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 단어 재시험 대상이며 현재 보완 진행 예정입니다.`
+        );
+      }
     }
   }
 
@@ -840,14 +898,30 @@ export function buildAutoWeeklyFeedback(params: {
     );
   }
 
-  if (rec.memo?.trim()) diagParts.push(`현장 클리닉 메모: ${rec.memo.trim()}`);
+  if (omrSummary) {
+    const avgPart =
+      omrSummary.classAvgScore !== null
+        ? ` (반 평균 ${omrSummary.classAvgScore}/${omrSummary.maxScore}점)`
+        : "";
+    const topTypes = omrSummary.wrongTypeCounts
+      .slice(0, 4)
+      .map((t) => `${t.type}${t.count > 1 ? ` ${t.count}` : ""}`)
+      .join(", ");
+    diagParts.push(
+      `${omrSummary.shortTitle} 실전 풀이는 ${omrSummary.score}/${omrSummary.maxScore}점(${omrSummary.correctCount}/${omrSummary.totalQuestions}문항)${avgPart}을 기록했으며${
+        topTypes ? `, 주요 오답 유형은 [${topTypes}]입니다.` : `, 전 문항을 정확히 풀어냈습니다.`
+      }`
+    );
+  }
+
+  if (rec.memo?.trim() && !vocabSkipped) diagParts.push(`현장 클리닉 메모: ${rec.memo.trim()}`);
 
   // 3. 다음 주 처방 & 가정 협조 (누적 흐름 기반 변주)
   const needsMakeup =
     rec.weekend_summon ||
     rec.clinic_grade === "C" ||
     rec.homework_status !== "done" ||
-    (rec.retest_required && !rec.retest_completed) ||
+    (!vocabSkipped && rec.retest_required && !rec.retest_completed) ||
     rec.attendance === "absent";
 
   const prescParts: string[] = [];
@@ -916,12 +990,28 @@ export function buildAutoWeeklyFeedback(params: {
   const diagnosis = diagParts.join(" ");
   const prescription = prescParts.join(" ");
 
-  const vocabLine =
-    rec.vocab_score >= 90
-      ? `${rec.vocab_score}점 (1차 통과${vocabPassStreak >= 2 ? ` · ${vocabPassStreak}연속` : ""})`
-      : rec.retest_completed
-      ? `1차 ${rec.vocab_score}점 → 재시 ${rec.retest_score ?? "-"}점 완료${rec.retest_reason ? ` (${rec.retest_reason})` : ""}`
-      : `1차 ${rec.vocab_score}점 (재시 미완료)`;
+  const vocabLine = vocabSkipped
+    ? `미응시 (단어장 미구매 → 다음 수업 2배 범위 응시)`
+    : rec.vocab_score >= 90
+    ? `${rec.vocab_score}점 (1차 통과${vocabPassStreak >= 2 ? ` · ${vocabPassStreak}연속` : ""})`
+    : rec.retest_completed
+    ? `1차 ${rec.vocab_score}점 → 재시 ${rec.retest_score ?? "-"}점 완료${rec.retest_reason ? ` (${rec.retest_reason})` : ""}`
+    : `1차 ${rec.vocab_score}점 (재시 미완료)`;
+
+  const omrLines = omrSummary
+    ? [
+        `• ${omrSummary.shortTitle}: ${omrSummary.score}/${omrSummary.maxScore}점 (${omrSummary.correctCount}/${omrSummary.totalQuestions}문항${
+          omrSummary.classAvgScore !== null ? ` · 반 평균 ${omrSummary.classAvgScore}점` : ""
+        })`,
+        ...(omrSummary.wrongTypeCounts.length > 0
+          ? [
+              `• 오답 유형: ${omrSummary.wrongTypeCounts
+                .map((t) => `${t.type}(${t.count})`)
+                .join(" · ")}`,
+            ]
+          : []),
+      ]
+    : [];
 
   const lines = [
     `[입시는이쌤 · WOONGKEY ENGLISH] ${studentName} 학생 ${weekLabel} 클리닉 피드백`,
@@ -930,6 +1020,7 @@ export function buildAutoWeeklyFeedback(params: {
     `• 출결: ${ATTENDANCE_META[rec.attendance].label} (${mNum}월 누적 ${mStats.attended}회 출석${attendanceStreak >= 2 ? ` · ${attendanceStreak}연속` : ""})`,
     `• 단어: ${vocabLine}`,
     `• 과제: ${HOMEWORK_META[rec.homework_status].label}${homeworkStreak >= 2 ? ` (${homeworkStreak}연속)` : ""} / 클리닉: ${rec.clinic_grade}등급 (${CLINIC_GRADE_META[rec.clinic_grade].desc})`,
+    ...omrLines,
     ``,
     `■ 담당 강사 클리닉 피드백`,
     `1. 출결 & 학습 태도`,
