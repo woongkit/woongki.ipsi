@@ -472,6 +472,136 @@ export function isVocabNotTaken(rec?: DailyRecord | null): boolean {
   return /단어장\s*미구매|단어\s*미응시/.test(rec.memo || "");
 }
 
+function polishKoreanSentence(raw: string): string {
+  const s = raw.trim().replace(/\s+/g, " ");
+  if (!s) return "";
+  // Already ends with polite Korean sentence ending
+  if (/(?:습니다|입니다|겠습니다|했습니다|됩니다|였습니다|았습니다|었습니다|어요|아요|해요|네요|세요|군요|예요|에요)[.!?]?$/.test(s)) {
+    return /[.!?]$/.test(s) ? s : `${s}.`;
+  }
+  const bare = s.replace(/[.!?]+$/, "").trim();
+  if (/예정$/.test(bare)) return `${bare}입니다.`;
+  if (/완료$/.test(bare)) return `${bare}했습니다.`;
+  if (/진행$/.test(bare)) return `${bare}할 예정입니다.`;
+  if (/우수$/.test(bare)) return `${bare}했습니다.`;
+  if (/꼼꼼함$/.test(bare)) return `${bare.replace(/꼼꼼함$/, "꼼꼼했습니다.")}`;
+  if (/좋음$/.test(bare)) return `${bare.replace(/좋음$/, "좋았습니다.")}`;
+  if (/향상됨$/.test(bare)) return `${bare.replace(/향상됨$/, "향상되었습니다.")}`;
+  if (/안정적임$/.test(bare)) return `${bare.replace(/안정적임$/, "안정적이었습니다.")}`;
+  if (/수행$/.test(bare)) return `${bare}했습니다.`;
+  if (/지도$/.test(bare)) return `${bare}했습니다.`;
+  if (/점검$/.test(bare)) return `${bare}했습니다.`;
+  if (/보완$/.test(bare)) return `${bare}했습니다.`;
+  if (/필요$/.test(bare)) return `${bare}합니다.`;
+  if (/미흡$/.test(bare)) return `${bare}했습니다.`;
+  if (/미완료$/.test(bare)) return `${bare} 상태입니다.`;
+  if (/재시험$/.test(bare)) return `${bare}을 진행할 예정입니다.`;
+  return `${bare}.`;
+}
+
+interface ParsedClinicMemo {
+  retestNote: string;         // e.g. "12/23(수) 17:30 수업 전 단어 재시험"
+  vocabSkippedNote: string;   // e.g. "단어장 미구매 → 12/23(수) 워마 Day 01–06 (2배 범위) 응시 예정"
+  clinicIncompleteNote: string; // e.g. "시간 내에 미완료 후 귀가. 과제로 부여 후 다음 시간에 첨삭 진행."
+  clinicHomeworkAssigned: boolean;
+  attitudeNotes: string[];
+  homeworkNotes: string[];
+  clinicNotes: string[];
+}
+
+function parseClinicMemo(memoRaw?: string | null): ParsedClinicMemo {
+  const result: ParsedClinicMemo = {
+    retestNote: "",
+    vocabSkippedNote: "",
+    clinicIncompleteNote: "",
+    clinicHomeworkAssigned: false,
+    attitudeNotes: [],
+    homeworkNotes: [],
+    clinicNotes: [],
+  };
+  if (!memoRaw || !memoRaw.trim()) return result;
+
+  // Split by " / " or newline, while keeping date slashes like 12/23 intact
+  const segments = memoRaw
+    .split(/\r?\n|\s+\/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const seg of segments) {
+    if (/단어장\s*미구매|단어\s*미응시/.test(seg)) {
+      result.vocabSkippedNote = seg;
+      continue;
+    }
+    if (/(단어\s*)?재시험|재시\b/.test(seg) && !/클리닉/.test(seg)) {
+      result.retestNote = seg;
+      continue;
+    }
+    if (/미완료|귀가|과제로\s*부여|첨삭|보충\s*(일정|예정|클리닉|진행)/.test(seg)) {
+      result.clinicIncompleteNote = result.clinicIncompleteNote
+        ? `${result.clinicIncompleteNote} ${seg}`
+        : seg;
+      if (/과제로\s*부여|첨삭|과제\s*부여/.test(seg)) {
+        result.clinicHomeworkAssigned = true;
+      }
+      continue;
+    }
+    if (/집중도|필기\s*태도|질문\s*참여|학습\s*태도|결석·조퇴분/.test(seg)) {
+      result.attitudeNotes.push(seg);
+      continue;
+    }
+    if (/전\s*문항\s*성실|구문\s*표시|채점\s*누락|과제\s*미지참|풀이\s*완료했으나/.test(seg)) {
+      result.homeworkNotes.push(seg);
+      continue;
+    }
+    result.clinicNotes.push(seg);
+  }
+
+  return result;
+}
+
+function formatClinicIncompleteNote(note: string, makeupDateStr: string): string {
+  const cleaned = note.trim().replace(/\s+/g, " ");
+  // Handle common two-sentence teacher pattern cleanly: "시간 내에 미완료 후 귀가. 과제로 부여 후 다음 시간에 첨삭 진행."
+  if (/시간\s*내.*미완료.*귀가/.test(cleaned) && /과제로\s*부여|첨삭/.test(cleaned)) {
+    const datePart = makeupDateStr ? `(${makeupDateStr})` : "";
+    return `금일 클리닉은 시간 내에 마무리하지 못해 우선 귀가하였으며, 남은 분량은 과제로 부여해 다음 시간${datePart}에 첨삭 점검을 진행할 예정입니다.`;
+  }
+  const sentences = cleaned
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => polishKoreanSentence(s))
+    .filter(Boolean);
+  const joined = sentences.join(" ");
+  if (/클리닉/.test(joined)) return joined;
+  return `금일 클리닉은 ${joined}`;
+}
+
+function formatRetestNote(note: string, vocabScore: number, vocabFailStreak: number): string {
+  const cleaned = note.trim().replace(/[.!?]+$/, "");
+  const schedulePhrase = /진행|예정|응시/.test(cleaned)
+    ? polishKoreanSentence(cleaned)
+    : `${cleaned}을 진행할 예정입니다.`;
+  if (vocabFailStreak >= 2) {
+    return `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${vocabScore}점)으로 ${schedulePhrase}`;
+  }
+  return `1차 단어 테스트는 ${vocabScore}점(90점 미만)으로 ${schedulePhrase}`;
+}
+
+function formatVocabSkippedNote(note: string): string {
+  if (!note) {
+    return `금일은 단어장 미지참으로 단어 테스트를 미응시하여, 다음 수업에 누적 범위를 함께 응시하도록 안내했습니다.`;
+  }
+  const arrowParts = note.split(/\s*(?:→|->)\s*/).map((s) => s.trim()).filter(Boolean);
+  if (arrowParts.length >= 2) {
+    const reason = arrowParts[0].replace(/[.!?]+$/, "");
+    const plan = arrowParts.slice(1).join(" ").replace(/[.!?]+$/, "");
+    const planPolished = /응시\s*예정$/.test(plan)
+      ? `${plan.replace(/응시\s*예정$/, "함께 응시하도록 안내했습니다.")}`
+      : polishKoreanSentence(plan);
+    return `금일은 ${reason}로 단어 테스트를 미응시하여, ${planPolished}`;
+  }
+  return `금일은 ${polishKoreanSentence(note)}`;
+}
+
 function stableHash(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -585,6 +715,7 @@ export function buildAutoWeeklyFeedback(params: {
   const prevRecords = upToCurrent.slice(0, -1);
   const prev = prevRecords[prevRecords.length - 1] || null;
   const vocabSkipped = isVocabNotTaken(rec);
+  const parsedMemo = parseClinicMemo(rec.memo);
   const retestDateStr = formatKoreanShortDate(rec.retest_date);
   const makeupDateStr = formatKoreanShortDate(rec.makeup_date);
   const isRetestPending = !vocabSkipped && rec.attendance !== "absent" && rec.vocab_score < 90 && !rec.retest_completed;
@@ -730,7 +861,9 @@ export function buildAutoWeeklyFeedback(params: {
     );
   }
 
-  if (rec.homework_status === "none") {
+  if (parsedMemo.homeworkNotes.length > 0) {
+    attParts.push(parsedMemo.homeworkNotes.map(polishKoreanSentence).join(" "));
+  } else if (rec.homework_status === "none") {
     attParts.push(`금일은 별도 사전 과제 없이 현장 수업과 실전 점검에 집중했습니다.`);
   } else if (rec.homework_status === "done") {
     if (homeworkStreak >= 3) {
@@ -794,13 +927,15 @@ export function buildAutoWeeklyFeedback(params: {
     );
   }
 
+  if (parsedMemo.attitudeNotes.length > 0) {
+    attParts.push(parsedMemo.attitudeNotes.map(polishKoreanSentence).join(" "));
+  }
+
   // 2. 단어 · 클리닉 정밀 진단 (누적 점수 변화·연속 통과·등급 추이 반영)
   const diagParts: string[] = [];
   if (rec.attendance !== "absent") {
     if (vocabSkipped) {
-      diagParts.push(
-        `금일은 단어장 미지참으로 단어 테스트를 미응시하여, 다음 수업(수요일)에 2배 범위(Day 01–06)를 함께 응시하도록 안내했습니다.`
-      );
+      diagParts.push(formatVocabSkippedNote(parsedMemo.vocabSkippedNote));
     } else {
       const deltaPhrase =
         vocabDelta === null
@@ -875,25 +1010,36 @@ export function buildAutoWeeklyFeedback(params: {
           );
         }
       } else {
-        const retestSchedulePhrase = retestDateStr
-          ? `${retestDateStr}에 단어 재시험을 진행할 예정입니다.`
-          : `단어 재시험 대상이며 현재 보완 진행 예정입니다.`;
-        diagParts.push(
-          vocabFailStreak >= 2
-            ? `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${rec.vocab_score}점)으로 ${
-                retestDateStr
-                  ? `${retestDateStr} 재시험을 진행하며`
-                  : `재시험 대상이며`
-              }, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
-            : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 ${retestSchedulePhrase}`
-        );
+        if (parsedMemo.retestNote) {
+          diagParts.push(formatRetestNote(parsedMemo.retestNote, rec.vocab_score, vocabFailStreak));
+        } else {
+          const retestSchedulePhrase = retestDateStr
+            ? `${retestDateStr}에 단어 재시험을 진행할 예정입니다.`
+            : `단어 재시험 대상이며 현재 보완 진행 예정입니다.`;
+          diagParts.push(
+            vocabFailStreak >= 2
+              ? `최근 ${vocabFailStreak}회 연속 1차 단어 점수가 90점 미만(금일 ${rec.vocab_score}점)으로 ${
+                  retestDateStr
+                    ? `${retestDateStr} 재시험을 진행하며`
+                    : `재시험 대상이며`
+                }, 암기 방식과 누적 회독 습관을 함께 교정할 예정입니다.`
+              : `1차 단어 테스트가 ${rec.vocab_score}점(90점 미만)으로 ${retestSchedulePhrase}`
+          );
+        }
       }
     }
   }
 
   const prevGrade = prev?.clinic_grade || null;
+  const hasSpecificClinicNotes = parsedMemo.clinicNotes.length > 0;
+  const polishedClinicNotes = parsedMemo.clinicNotes.map(polishKoreanSentence).join(" ");
+
   if (rec.clinic_grade === "A") {
-    if (clinicAStreak >= 2) {
+    if (hasSpecificClinicNotes) {
+      diagParts.push(
+        `클리닉 성취도는 [A등급 · 우수]을 기록했으며, ${polishedClinicNotes}`
+      );
+    } else if (clinicAStreak >= 2) {
       diagParts.push(
         pickVariant(
           [
@@ -921,7 +1067,11 @@ export function buildAutoWeeklyFeedback(params: {
       );
     }
   } else if (rec.clinic_grade === "B") {
-    if (prevGrade === "C" || prevGrade === "incomplete") {
+    if (hasSpecificClinicNotes) {
+      diagParts.push(
+        `클리닉 성취도는 [B등급 · 양호]으로, ${polishedClinicNotes}`
+      );
+    } else if (prevGrade === "C" || prevGrade === "incomplete") {
       diagParts.push(
         `클리닉 성취도가 지난 [${formatClinicGradeLabel(prevGrade)}]에서 금일 [B등급 · 양호]으로 상승하며 기본 문항 안정감이 좋아지고 있습니다.`
       );
@@ -942,27 +1092,30 @@ export function buildAutoWeeklyFeedback(params: {
       );
     }
   } else if (rec.clinic_grade === "incomplete") {
-    diagParts.push(
-      prevGrade === "incomplete"
-        ? `클리닉이 직전에 이어 금일도 [미완료] 상태여서, ${
-            makeupDateStr ? `${makeupDateStr} 보충 일정에` : `추가 보충 시간까지`
-          } 미진한 오답 정리와 구문 점검을 반드시 마무리하도록 밀착 관리합니다.`
-        : `금일 클리닉은 시간 내 [미완료] 상태여서, ${
-            makeupDateStr
-              ? `${makeupDateStr} 보충 일정에 남은 분량과 오답 정리를 끝까지 마무리하도록 지도하겠습니다.`
-              : `남은 분량과 오답 정리는 추가 보충 점검을 통해 끝까지 마무리하도록 지도하겠습니다.`
-          }`
-    );
+    if (parsedMemo.clinicIncompleteNote) {
+      diagParts.push(formatClinicIncompleteNote(parsedMemo.clinicIncompleteNote, makeupDateStr));
+    } else {
+      diagParts.push(
+        prevGrade === "incomplete"
+          ? `클리닉이 직전에 이어 금일도 [미완료] 상태여서 미진한 오답 정리와 구문 점검 보완이 필요합니다.`
+          : `금일 클리닉은 시간 내 [미완료] 상태여서 남은 분량과 오답 정리에 대한 추가 점검이 필요합니다.`
+      );
+    }
+    if (hasSpecificClinicNotes) diagParts.push(polishedClinicNotes);
   } else {
-    diagParts.push(
-      prevGrade === "C"
-        ? `클리닉 성취도가 직전에 이어 [C등급 · 미흡]으로 나타나, ${
-            makeupDateStr ? `${makeupDateStr} 보충 일정에` : `취약 유형을 세분화해`
-          } 1:1 추가 보충 점검을 집중 진행합니다.`
-        : `영역별 클리닉 성취도가 [C등급 · 미흡]으로 ${
-            makeupDateStr ? `${makeupDateStr} 추가 보충 점검을 진행할 예정입니다.` : `취약 문항에 대한 추가 보충 점검이 필요합니다.`
-          }`
-    );
+    if (parsedMemo.clinicIncompleteNote) {
+      diagParts.push(
+        `영역별 클리닉 성취도는 [C등급 · 미흡]으로, ${formatClinicIncompleteNote(parsedMemo.clinicIncompleteNote, makeupDateStr)}`
+      );
+    } else if (hasSpecificClinicNotes) {
+      diagParts.push(`영역별 클리닉 성취도는 [C등급 · 미흡]으로, ${polishedClinicNotes}`);
+    } else {
+      diagParts.push(
+        prevGrade === "C"
+          ? `클리닉 성취도가 직전에 이어 [C등급 · 미흡]으로 나타나 취약 유형에 대한 1:1 집중 보충이 필요합니다.`
+          : `영역별 클리닉 성취도가 [C등급 · 미흡]으로 취약 문항에 대한 추가 보충 점검이 필요합니다.`
+      );
+    }
   }
 
   if (omrSummary) {
@@ -985,9 +1138,7 @@ export function buildAutoWeeklyFeedback(params: {
     );
   }
 
-  if (rec.memo?.trim() && !vocabSkipped) diagParts.push(`현장 클리닉 메모: ${rec.memo.trim()}`);
-
-  // 3. 다음 주 처방 & 가정 협조 (누적 흐름 기반 변주)
+  // 3. 다음 주 처방 & 가정 협조 (누적 흐름 기반 변주 · 진단과 중복 없는 실행 중심 안내)
   const needsMakeup =
     rec.weekend_summon ||
     rec.clinic_grade === "C" ||
@@ -1017,27 +1168,31 @@ export function buildAutoWeeklyFeedback(params: {
         rec.homework_status === "partial" ||
         rec.homework_status === "missing" ||
         rec.weekend_summon;
-      if (isRetestPending && retestDateStr && makeupDateStr) {
-        if (retestDateStr === makeupDateStr) {
+      const retestAlreadyAnnounced = isRetestPending && Boolean(parsedMemo.retestNote || retestDateStr);
+
+      if (parsedMemo.clinicHomeworkAssigned) {
+        if (isRetestPending) {
           prescParts.push(
-            `${makeupDateStr} 보충 일정에 단어 재시험과 미완료 클리닉 보완을 함께 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`
+            `다음 등원 전까지 오답 단어 암기와 미완료 클리닉 과제를 꼼꼼히 마무리해 오면, 현장에서 재시험과 1:1 첨삭까지 빈틈없이 챙기겠습니다.`
           );
         } else {
           prescParts.push(
-            `${retestDateStr} 단어 재시험과 ${makeupDateStr} 클리닉 보충 일정을 통해 미흡 항목을 빈틈없이 마무리하도록 지도하겠습니다.`
+            `다음 수업 전까지 남은 클리닉 분량을 과제로 완성해 오면, 현장에서 1:1 첨삭으로 빈틈없이 마무리하겠습니다.`
           );
         }
-      } else if (makeupDateStr) {
+      } else if (makeupDateStr && hasClinicMakeup) {
+        if (isRetestPending && !retestAlreadyAnnounced) {
+          prescParts.push(
+            `${makeupDateStr} 보충 일정에 단어 재시험과 미완료 클리닉 보완을 함께 마무리한 뒤 귀가하도록 지도하겠습니다.`
+          );
+        } else {
+          prescParts.push(
+            `${makeupDateStr} 보충 일정에 미완료 클리닉과 오답 점검을 끝까지 마무리하도록 지도하겠습니다.`
+          );
+        }
+      } else if (retestAlreadyAnnounced) {
         prescParts.push(
-          `${makeupDateStr} 추가 보충 클리닉에서 미완료·미흡 항목을 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`
-        );
-      } else if (isRetestPending && retestDateStr && !hasClinicMakeup) {
-        prescParts.push(
-          `${retestDateStr} 단어 재시험에서 90점 이상 확실히 통과할 수 있도록 오답 어휘를 집중 점검하겠습니다.`
-        );
-      } else if (isRetestPending && retestDateStr) {
-        prescParts.push(
-          `${retestDateStr} 단어 재시험 및 추가 보충 클리닉에서 미흡 항목을 끝까지 보완 점검하겠습니다.`
+          `예정된 재시험에서 90점 이상 확실히 통과할 수 있도록 취약 오답 어휘를 집중적으로 점검하겠습니다.`
         );
       } else {
         prescParts.push(
@@ -1077,17 +1232,23 @@ export function buildAutoWeeklyFeedback(params: {
     );
   }
 
-  prescParts.push(
-    pickVariant(
-      [
-        `가정에서는 매일 15분씩 단어장 당일 범위 회독 여부만 가볍게 챙겨주시면 큰 도움이 됩니다.`,
-        `가정에서는 등원 전날 단어 누적 복습과 과제 마무리 여부만 한 번씩 확인해 주시면 감사하겠습니다.`,
-        `집에서도 하루 15분 정도 단어장 소리 내어 회독하는 습관만 응원해 주시면 실력 상승 속도가 훨씬 빨라집니다.`,
-      ],
-      seed,
-      6
-    )
-  );
+  if (vocabSkipped) {
+    prescParts.push(
+      `단어장 준비와 다음 회차 누적 범위 암기가 차질 없이 진행되도록 가정에서도 가볍게 챙겨주시면 큰 도움이 됩니다.`
+    );
+  } else {
+    prescParts.push(
+      pickVariant(
+        [
+          `가정에서는 매일 15분씩 단어장 당일 범위 회독 여부만 가볍게 챙겨주시면 큰 도움이 됩니다.`,
+          `가정에서는 등원 전날 단어 누적 복습과 과제 마무리 여부만 한 번씩 확인해 주시면 감사하겠습니다.`,
+          `집에서도 하루 15분 정도 단어장 소리 내어 회독하는 습관만 응원해 주시면 실력 상승 속도가 훨씬 빨라집니다.`,
+        ],
+        seed,
+        6
+      )
+    );
+  }
 
   const autoAttitude = attParts.join(" ");
   const autoDiagnosis = diagParts.join(" ");
@@ -1138,7 +1299,9 @@ export function buildAutoWeeklyFeedback(params: {
       ? "없음"
       : `${HOMEWORK_META[rec.homework_status].label}${homeworkStreak >= 2 ? ` (${homeworkStreak}연속)` : ""}`;
   const clinicLabel =
-    makeupDateStr && !rec.weekend_completed && (rec.clinic_grade === "incomplete" || rec.clinic_grade === "C" || rec.weekend_summon)
+    parsedMemo.clinicHomeworkAssigned && rec.clinic_grade === "incomplete"
+      ? `미완료 (과제 부여${makeupDateStr ? ` · ${makeupDateStr} 첨삭` : " · 다음 시간 첨삭"})`
+      : makeupDateStr && !rec.weekend_completed && (rec.clinic_grade === "incomplete" || rec.clinic_grade === "C" || rec.weekend_summon)
       ? `${formatClinicGradeLabel(rec.clinic_grade)} (${makeupDateStr} 보충 예정)`
       : `${formatClinicGradeLabel(rec.clinic_grade)} (${CLINIC_GRADE_META[rec.clinic_grade].desc})`;
 
