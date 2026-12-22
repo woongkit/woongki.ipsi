@@ -1368,7 +1368,7 @@ const ONBOARDING_TEMPLATES: Record<string, OnboardingClassTemplate> = {
   심학1: {
     fullLabel: "심학고 예비고1",
     regularSchedule: "매주 화 / 목 18:00 ~ 20:00",
-    clinicSchedule: "화 · 목 정규 수업 연계 클리닉 (상세 시간 첫 등원 시 안내)",
+    clinicSchedule: "매주 화 / 목 20:00 ~ 22:00 (수업 직후 진행)",
     extraClinic: "매주 금요일 / 토요일 오전 (주중 학습 미흡 학생에 한해 참석)",
     parentTextbooks:
       "시중 교재인 「어법끝 START (쎄듀)」, 「워드마스터 수능 2000 (이투스북)」과 함께 강사 자체 제작 교재(독해·서술형)로 진행합니다.\n자체 제작 교재는 학원에서 준비하여 배부할 예정이므로, 시중 교재 2권은 첫 등원하는 날(또는 구매 가능 시 바로) 개별 구매하여 지참해 주시면 됩니다.",
@@ -1378,7 +1378,7 @@ const ONBOARDING_TEMPLATES: Record<string, OnboardingClassTemplate> = {
   교하1: {
     fullLabel: "교하고 예비고1",
     regularSchedule: "매주 수 20:00 ~ 22:00 / 토 13:00 ~ 15:00",
-    clinicSchedule: "수 · 토 정규 수업 연계 클리닉 (상세 시간 첫 등원 시 안내)",
+    clinicSchedule: "매주 수 18:00 ~ 20:00 (수업 전) / 토 15:00 ~ 17:00 (수업 직후)",
     extraClinic: "매주 금요일 / 토요일 오전 (주중 학습 미흡 학생에 한해 참석)",
     parentTextbooks:
       "시중 교재인 「어법끝 START (쎄듀)」, 「워드마스터 수능 2000 (이투스북)」과 함께 강사 자체 제작 교재(독해·서술형)로 진행합니다.\n자체 제작 교재는 학원에서 준비하여 배부할 예정이므로, 시중 교재 2권은 첫 등원하는 날(또는 구매 가능 시 바로) 개별 구매하여 지참해 주시면 됩니다.",
