@@ -26,6 +26,7 @@ const RAIL_ITEMS = [
       p === "/admin" ||
       p.startsWith("/admin/omr") ||
       p.startsWith("/admin/vocab-check") ||
+      p.startsWith("/admin/vocab-print") ||
       p.startsWith("/admin/results") ||
       p.startsWith("/admin/exams") ||
       p.startsWith("/admin/level-test") ||
@@ -83,12 +84,14 @@ const SUB_BARS: Array<{
     match: (p) =>
       p.startsWith("/admin/omr") ||
       p.startsWith("/admin/vocab-check") ||
+      p.startsWith("/admin/vocab-print") ||
       p.startsWith("/admin/exams") ||
       p.startsWith("/admin/level-test") ||
       p.startsWith("/admin/results") ||
       p.startsWith("/admin/wrongnote"),
     items: [
       { label: "실시간 웹 OMR · 오답률", href: "/admin/omr" },
+      { label: "단어시험 출력기 (Day 선택)", href: "/admin/vocab-print" },
       { label: "단어 오답 QR · 번호 집계", href: "/admin/vocab-check" },
       { label: "레벨테스트 QR · 채점", href: "/admin/level-test" },
       { label: "시험 · QR OMR", href: "/admin/exams" },
@@ -247,6 +250,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   >
                     인쇄/PDF
                   </button>
+                  <Link
+                    href="/admin/vocab-print"
+                    className="inline-flex items-center gap-1 text-[12px] font-bold text-[#111113] bg-white border border-[#111113] px-3 py-1.5 hover:bg-[#111113] hover:text-white transition-colors"
+                  >
+                    단어시험 출력
+                  </Link>
                   <Link
                     href="/admin/vocab-check"
                     className="inline-flex items-center gap-1 text-[12px] font-bold text-[#111113] bg-white border border-[#111113] px-3 py-1.5 hover:bg-[#111113] hover:text-white transition-colors"
