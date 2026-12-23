@@ -1173,6 +1173,27 @@ export const OMR_EXAM_SETS: OmrExamSet[] = [
     dayOptions: ["DAY 01", "DAY 02", "DAY 03", "DAY 04", "DAY 05", "DAY 06", "DAY 07", "DAY 08"],
     questions: ANTIFREEZE_VOL1_QUESTIONS,
   },
+  {
+    key: "simhak2-w2-weekly",
+    shortTitle: "심학2 2주차 주간테스트",
+    title: "[심학2] 윈터 2주차 주간테스트 (10문항)",
+    subtitle: "어법끝 UNIT 01 (Pt 01–04) · 마더텅 2회차 내신 변형 · 100점 만점",
+    targetClasses: ["심학2"],
+    defaultClass: "심학2",
+    supportsDayFilter: false,
+    questions: [
+      { num: 1, answer: 3, points: 10, type: "어법 선택", source: "어법끝 UNIT 01 Pt 01–03", rationale: "(A) 주어 The rapid growth(단수) → has / (B) 선행사 study guides(복수) → explain / (C) 장소 부사구 도치 복수 주어 → stand" },
+      { num: 2, answer: 4, points: 10, type: "밑줄 어법", source: "어법끝 UNIT 01 Pt 03–04", rationale: "④ nearly half of the time(불가산 단수) → are를 is로 수정" },
+      { num: 3, answer: 2, points: 10, type: "옳은 문장 묶음", source: "어법끝 UNIT 01 종합", rationale: "(a), (c), (e)가 옳음. (b) were taken / (d) have been" },
+      { num: 4, answer: 5, points: 10, type: "어색한 문장", source: "어법끝 UNIT 01 Pt 04", rationale: "⑤ Each of + 복수명사 주어는 단수 취급 → requires" },
+      { num: 5, answer: 1, points: 10, type: "도치·부분표현", source: "어법끝 UNIT 01 Pt 03–04", rationale: "(A) Not only 부정어 도치 + 복수 주어 → do / (B) 80% of the effort(단수) → turns" },
+      { num: 6, answer: 2, points: 10, type: "문맥 어휘", source: "마더텅 2회차 02번 변형", rationale: "predictable(예측 가능한) - credible(신뢰할 수 있는) - sustain(유지하다)" },
+      { num: 7, answer: 4, points: 10, type: "내용 불일치", source: "마더텅 2회차 02번 변형", rationale: "④ 중앙은행 등 다른 주체들의 화폐 가치 유지 약속이 전제되어야 수락함" },
+      { num: 8, answer: 3, points: 10, type: "부적절 어휘", source: "마더텅 2회차 06번 변형", rationale: "③ 초기 구매자는 성능 중시·가격에 덜 민감 → more를 less로 수정" },
+      { num: 9, answer: 1, points: 10, type: "요약문 완성", source: "마더텅 2회차 06번 변형", rationale: "대체재 부족·성능 중시·높은 가격을 품질(quality) 신호로 인식 → 낮은(low) 가격 탄력성" },
+      { num: 10, answer: 5, points: 10, type: "빈칸 추론", source: "고2 내신 실전 변형", rationale: "인출 시의 어려움은 실패가 아니라 장기 학습을 만드는 핵심 과정" },
+    ],
+  },
 ];
 
 export function getOmrExamSet(key?: string | null): OmrExamSet | undefined {
