@@ -1287,13 +1287,34 @@ export interface OmrTrendPoint {
   submittedAt: string;
 }
 
-export function getOmrShortLabel(examKey?: string | null, examTitle?: string | null): string {
+export function toKstDateIso(isoTimestamp?: string | null): string {
+  if (!isoTimestamp) return "";
+  const ms = Date.parse(isoTimestamp);
+  if (Number.isNaN(ms)) return isoTimestamp.slice(0, 10);
+  const kst = new Date(ms + 9 * 60 * 60 * 1000);
+  return kst.toISOString().slice(0, 10);
+}
+
+export function getOmrShortLabel(
+  examKey?: string | null,
+  examTitle?: string | null,
+  scopeLabel?: string | null
+): string {
   if (examKey === "mt-g2-mini-01") return "미니모고 1회";
   if (examKey === "mt-g2-mini-02") return "미니모고 2회";
   const m = (examTitle || "").match(/미니모고\s*(\d+)\s*회/);
   if (m) return `미니모고 ${m[1]}회`;
-  if (examKey === "antifreeze-vol1") return "ANTIFREEZE VOL.1";
-  return (examTitle || "실전 OMR").replace(/^\[[^\]]+\]\s*/, "").trim();
+  if (examKey === "antifreeze-vol1" || /ANTIFREEZE/i.test(examTitle || "")) {
+    const scope = (scopeLabel || "").trim();
+    const singleDay = scope.match(/^DAY\s*0?(\d+)$/i);
+    if (singleDay) return `ANTIFREEZE ${Number(singleDay[1])}회차`;
+    if (scope && scope !== "전체") return `ANTIFREEZE (${scope})`;
+    return "ANTIFREEZE VOL.1";
+  }
+  const base = (examTitle || "실전 OMR").replace(/^\[[^\]]+\]\s*/, "").trim();
+  const scope = (scopeLabel || "").trim();
+  if (scope && scope !== "전체") return `${base} (${scope})`;
+  return base;
 }
 
 export function extractWrongTypeCounts(sub: OmrSubmissionRow): Array<{ type: string; count: number }> {
@@ -1323,14 +1344,17 @@ export function buildStudentOmrAnalytics(params: {
   studentName: string;
   className: string;
   allSubmissions: OmrSubmissionRow[];
+  targetDate?: string | null;
 }): {
   latest: OmrTrendPoint | null;
+  forTargetDate: OmrTrendPoint | null;
+  forTargetDateRaw: OmrSubmissionRow | null;
   trend: OmrTrendPoint[];
   latestRaw: OmrSubmissionRow | null;
   studentSubmissionsDesc: OmrSubmissionRow[];
   cumulativeWrongTypes: Array<{ type: string; count: number }>;
 } {
-  const { studentName, className, allSubmissions } = params;
+  const { studentName, className, allSubmissions, targetDate } = params;
 
   // Match submissions for this student (preferring same class, fallback to name match if student mis-selected class)
   const exactMatches = allSubmissions.filter(
@@ -1345,19 +1369,20 @@ export function buildStudentOmrAnalytics(params: {
     b.submitted_at.localeCompare(a.submitted_at)
   );
 
-  // Deduplicate by exam_key keeping the latest submission per exam for trend chart
-  const latestByExam = new Map<string, OmrSubmissionRow>();
+  // Deduplicate by (exam_key + scope_label) keeping the latest submission per round for trend chart
+  const latestByRound = new Map<string, OmrSubmissionRow>();
   for (const sub of studentSubmissionsDesc) {
-    if (!latestByExam.has(sub.exam_key)) {
-      latestByExam.set(sub.exam_key, sub);
+    const roundKey = `${sub.exam_key}::${sub.scope_label || "전체"}`;
+    if (!latestByRound.has(roundKey)) {
+      latestByRound.set(roundKey, sub);
     }
   }
 
-  const orderedAsc = Array.from(latestByExam.values()).sort((a, b) =>
+  const orderedAsc = Array.from(latestByRound.values()).sort((a, b) =>
     a.submitted_at.localeCompare(b.submitted_at)
   );
 
-  const trend: OmrTrendPoint[] = orderedAsc.map((sub) => {
+  const buildPoint = (sub: OmrSubmissionRow): OmrTrendPoint => {
     const peers = allSubmissions.filter(
       (p) => p.exam_key === sub.exam_key && p.scope_label === sub.scope_label
     );
@@ -1392,7 +1417,7 @@ export function buildStudentOmrAnalytics(params: {
     return {
       id: sub.id,
       examKey: sub.exam_key,
-      shortTitle: getOmrShortLabel(sub.exam_key, sub.exam_title),
+      shortTitle: getOmrShortLabel(sub.exam_key, sub.exam_title, sub.scope_label),
       examTitle: sub.exam_title,
       scopeLabel: sub.scope_label,
       score: myScore,
@@ -1408,7 +1433,17 @@ export function buildStudentOmrAnalytics(params: {
       wrongNumbers: sub.wrong_numbers || [],
       submittedAt: sub.submitted_at,
     };
-  });
+  };
+
+  const trend: OmrTrendPoint[] = orderedAsc.map(buildPoint);
+
+  // Target-date scoped submission (KST YYYY-MM-DD match)
+  const forTargetDateRaw = targetDate
+    ? studentSubmissionsDesc.find((s) => toKstDateIso(s.submitted_at) === targetDate) || null
+    : studentSubmissionsDesc[0] || null;
+  const forTargetDate = forTargetDateRaw
+    ? trend.find((pt) => pt.id === forTargetDateRaw.id) || buildPoint(forTargetDateRaw)
+    : null;
 
   const cumMap = new Map<string, number>();
   for (const pt of trend) {
@@ -1422,6 +1457,8 @@ export function buildStudentOmrAnalytics(params: {
 
   return {
     latest: trend[trend.length - 1] || null,
+    forTargetDate,
+    forTargetDateRaw,
     trend,
     latestRaw: studentSubmissionsDesc[0] || null,
     studentSubmissionsDesc,

@@ -441,7 +441,7 @@ export default async function StudentPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 bg-[#111113] text-white text-[10.5px] font-bold">
-                        {getOmrShortLabel(sub.exam_key, sub.exam_title)}
+                        {getOmrShortLabel(sub.exam_key, sub.exam_title, sub.scope_label)}
                       </span>
                       <p className="font-semibold text-[16px] text-[#111113] truncate">
                         {sub.exam_title}

@@ -211,7 +211,11 @@ export default async function ParentMobileReportPage({
     studentName: student.name,
     className: clsId,
     allSubmissions: allOmrSubmissions,
+    targetDate: latestRec?.record_date || null,
   });
+
+  const activeOmr = latestRec ? omrAnalytics.forTargetDate : omrAnalytics.latest;
+  const activeOmrRaw = latestRec ? omrAnalytics.forTargetDateRaw : omrAnalytics.latestRaw;
 
   const fb = buildAutoWeeklyFeedback({
     studentName: student.name,
@@ -220,15 +224,24 @@ export default async function ParentMobileReportPage({
     records: allRecords,
     targetDate: latestRec?.record_date,
     baselineDate: CLINIC_FEEDBACK_START_DATE,
-    omrSummary: omrAnalytics.latest,
+    omrSummary: activeOmr,
   });
 
   const recentVocabChart = clinicRecordsAsc.slice(-6);
-  const latestOmr = omrAnalytics.latest;
+  const latestOmr = activeOmr;
   const omrDiff =
     latestOmr && latestOmr.classAvgScore !== null
       ? Number((latestOmr.score - latestOmr.classAvgScore).toFixed(1))
       : null;
+  const omrSeriesName = !latestOmr
+    ? "실전 OMR"
+    : latestOmr.shortTitle.startsWith("미니모고")
+    ? "미니모고"
+    : latestOmr.shortTitle.startsWith("ANTIFREEZE")
+    ? "ANTIFREEZE"
+    : "실전 OMR";
+  const vocabSectionNo = latestOmr ? "03" : "02";
+  const ledgerSectionNo = latestOmr ? "04" : "03";
 
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#111113] selection:bg-[#111113] selection:text-white">
@@ -331,7 +344,7 @@ export default async function ParentMobileReportPage({
             </p>
           </div>
 
-          <div className="p-4 border-r border-[#E9EBEF]">
+          <div className={`p-4 ${latestOmr ? "border-r border-[#E9EBEF]" : "col-span-2"}`}>
             <p className="text-[11px] font-bold text-[#71717A]">이전 수업 과제 · 클리닉</p>
             <p className="text-[19px] font-black text-[#111113] mt-1">
               {latestRec
@@ -349,30 +362,28 @@ export default async function ParentMobileReportPage({
             </p>
           </div>
 
-          <div className="p-4">
-            <p className="text-[11px] font-bold text-[#71717A]">
-              {latestOmr ? latestOmr.shortTitle : "미니모고 1회"}
-            </p>
-            <div className="flex items-baseline gap-1 mt-1">
-              <p className="text-[22px] font-black text-[#111113]">
-                {latestOmr ? `${latestOmr.score}` : "-"}
+          {latestOmr && (
+            <div className="p-4">
+              <p className="text-[11px] font-bold text-[#71717A] truncate">
+                {latestOmr.shortTitle}
               </p>
-              {latestOmr && (
+              <div className="flex items-baseline gap-1 mt-1">
+                <p className="text-[22px] font-black text-[#111113]">
+                  {latestOmr.score}
+                </p>
                 <span className="text-[12.5px] font-bold text-[#71717A]">
                   / {latestOmr.maxScore}점
                 </span>
-              )}
+              </div>
+              <p className="text-[11px] text-[#52525B] mt-0.5 truncate">
+                {`${
+                  latestOmr.classRank !== null && latestOmr.classCount > 0
+                    ? `반 ${latestOmr.classRank}등/${latestOmr.classCount}명`
+                    : `${latestOmr.correctCount}/${latestOmr.totalQuestions}문항`
+                }${latestOmr.classAvgScore !== null ? ` · 평균 ${latestOmr.classAvgScore}점` : ""}`}
+              </p>
             </div>
-            <p className="text-[11px] text-[#52525B] mt-0.5 truncate">
-              {latestOmr
-                ? `${
-                    latestOmr.classRank !== null && latestOmr.classCount > 0
-                      ? `반 ${latestOmr.classRank}등/${latestOmr.classCount}명`
-                      : `${latestOmr.correctCount}/${latestOmr.totalQuestions}문항`
-                  }${latestOmr.classAvgScore !== null ? ` · 평균 ${latestOmr.classAvgScore}점` : ""}`
-                : "응시 기록 대기"}
-            </p>
-          </div>
+          )}
         </section>
 
         <main className="flex-1 divide-y divide-[#E9EBEF]">
@@ -402,7 +413,7 @@ export default async function ParentMobileReportPage({
 
                 <div className="bg-[#FAFAFB] border-l-2 border-[#111113] px-4 py-3">
                   <p className="text-[11.5px] font-black text-[#111113] mb-1">
-                    단어 · 미니모고 · 클리닉 진단
+                    {latestOmr ? `단어 · ${latestOmr.shortTitle} · 클리닉 진단` : "단어 · 클리닉 진단"}
                   </p>
                   <p className="text-[#27272A] whitespace-pre-wrap">{fb.diagnosis}</p>
                 </div>
@@ -537,11 +548,11 @@ export default async function ParentMobileReportPage({
                   </div>
                 )}
 
-                {omrAnalytics.latestRaw &&
-                  (omrAnalytics.latestRaw.question_results || []).filter((r) => !r.isCorrect)
+                {activeOmrRaw &&
+                  (activeOmrRaw.question_results || []).filter((r) => !r.isCorrect)
                     .length > 0 && (
                     <div className="pt-2 border-t border-[#E4E4E7] flex flex-wrap gap-1.5 tabular-nums">
-                      {(omrAnalytics.latestRaw.question_results || [])
+                      {(activeOmrRaw.question_results || [])
                         .filter((r) => !r.isCorrect)
                         .map((w) => (
                           <span
@@ -567,7 +578,7 @@ export default async function ParentMobileReportPage({
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[12px] font-black text-[#111113] flex items-center gap-1.5">
                     <TrendingUp className="w-3.5 h-3.5" />
-                    회차별 미니모고 성적 추이
+                    회차별 {omrSeriesName} 성적 추이
                   </p>
                   <div className="flex items-center gap-2.5 text-[10.5px] font-bold text-[#71717A]">
                     <span className="inline-flex items-center gap-1">
@@ -654,7 +665,7 @@ export default async function ParentMobileReportPage({
               <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
                 <h2 className="text-[15px] font-black tracking-tight flex items-center gap-1.5">
                   <TrendingUp className="w-4 h-4" />
-                  03. 단어 테스트 추이
+                  {vocabSectionNo}. 단어 테스트 추이
                 </h2>
                 <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
                   12/21~ · 통과 기준 90점
@@ -740,7 +751,7 @@ export default async function ParentMobileReportPage({
               <div className="flex items-baseline justify-between gap-2 pb-2 border-b-[1.5px] border-[#111113]">
                 <h2 className="text-[15px] font-black tracking-tight flex items-center gap-1.5">
                   <Calendar className="w-4 h-4" />
-                  04. 회차별 학습 기록
+                  {ledgerSectionNo}. 회차별 학습 기록
                 </h2>
                 <span className="text-[11px] font-bold text-[#71717A] tabular-nums">
                   {clinicRecordsDesc.length}회 기록

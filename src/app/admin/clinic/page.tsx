@@ -532,6 +532,7 @@ export default function AdminClinicHubPage() {
       studentName: stu.name,
       className: cls,
       allSubmissions: omrSubmissions,
+      targetDate: recordDate,
     });
     const vOffset = variantOffsets[stu.id] || 0;
     const reportPath = `/r/${stu.id}`;
@@ -544,7 +545,7 @@ export default function AdminClinicHubPage() {
       targetDate: recordDate,
       variantOffset: vOffset,
       reportUrl,
-      omrSummary: omrInfo.latest,
+      omrSummary: omrInfo.forTargetDate,
     });
     return { cls, omrInfo, vOffset, reportPath, reportUrl, fb };
   }
@@ -1254,7 +1255,7 @@ export default function AdminClinicHubPage() {
 
             <div className="grid gap-4">
               {feedbackBundles.map(({ stu, cls, omrInfo, vOffset, reportPath, reportUrl, fb }) => {
-                const latestOmr = omrInfo.latest;
+                const latestOmr = omrInfo.forTargetDate;
                 const scoreDiff =
                   latestOmr && latestOmr.classAvgScore !== null
                     ? Number((latestOmr.score - latestOmr.classAvgScore).toFixed(1))
