@@ -196,9 +196,21 @@ export default async function ParentMobileReportPage({
   const latestRec = clinicRecordsDesc[0] || null;
   const latestWeekLabel = latestRec?.week_label || "최근 학습";
   const latestVocabSkipped = isVocabNotTaken(latestRec);
+  const latestIsSecondRetest = Boolean(
+    latestRec &&
+      !latestVocabSkipped &&
+      !latestRec.retest_completed &&
+      latestRec.retest_score !== null &&
+      latestRec.retest_score !== undefined &&
+      latestRec.retest_score < 90
+  );
   const latestRetestDateStr =
-    latestRec && !latestVocabSkipped && latestRec.vocab_score < 90 && !latestRec.retest_completed
-      ? formatKoreanShortDate(latestRec.retest_date)
+    latestRec && !latestVocabSkipped && !latestRec.retest_completed
+      ? latestIsSecondRetest
+        ? formatKoreanShortDate(latestRec.retest2_date)
+        : latestRec.vocab_score < 90 || (latestRec.attendance === "absent" && latestRec.retest_required)
+          ? formatKoreanShortDate(latestRec.retest_date)
+          : ""
       : "";
   const latestFollowupPlan =
     latestRec && (latestRec.clinic_grade === "incomplete" || latestRec.clinic_grade === "C")
@@ -336,7 +348,11 @@ export default async function ParentMobileReportPage({
             </div>
             <p className="text-[11px] text-[#52525B] mt-0.5">
               {latestVocabSkipped
-                ? "수요일 Day 1–6 (2배) 응시"
+                ? "다음 수업 누적 범위 응시"
+                : latestIsSecondRetest
+                ? latestRetestDateStr
+                  ? `재시 ${latestRec?.retest_score}점 → ${latestRetestDateStr} 재재시`
+                  : `재시 ${latestRec?.retest_score}점 미통과 (재재시 예정)`
                 : latestRetestDateStr
                 ? `재시험 예정 ${latestRetestDateStr}`
                 : fb.stats.avgVocab !== null
@@ -404,36 +420,41 @@ export default async function ParentMobileReportPage({
                 이번 회차 출결·단어·클리닉 기록이 등록되면 담당 강사 맞춤 피드백이 자동으로 업데이트됩니다.
               </div>
             ) : (
-              <div className="space-y-3.5 text-[13.5px] leading-relaxed">
-                <div className="bg-[#FAFAFB] border-l-2 border-[#111113] px-4 py-3">
-                  <p className="text-[11.5px] font-black text-[#111113] mb-1">
+              <div className="space-y-3.5 text-[13.5px] leading-[1.75]">
+                <div className="bg-[#FAFAFB] border-l-2 border-[#111113] px-4 py-3.5">
+                  <p className="text-[11.5px] font-black text-[#111113] mb-1.5">
                     출결 &amp; 과제 태도
                   </p>
                   <p className="text-[#27272A] whitespace-pre-wrap">{fb.attitude}</p>
                 </div>
 
-                <div className="bg-[#FAFAFB] border-l-2 border-[#111113] px-4 py-3">
-                  <p className="text-[11.5px] font-black text-[#111113] mb-1">
+                <div className="bg-[#FAFAFB] border-l-2 border-[#111113] px-4 py-3.5">
+                  <p className="text-[11.5px] font-black text-[#111113] mb-1.5">
                     {latestOmr ? `단어 · ${latestOmr.shortTitle} · 클리닉 진단` : "단어 · 클리닉 진단"}
                   </p>
                   <p className="text-[#27272A] whitespace-pre-wrap">{fb.diagnosis}</p>
                 </div>
 
-                <div className="bg-[#EDF5F1]/65 border-l-2 border-[#166534] px-4 py-3">
-                  <p className="text-[11.5px] font-black text-[#166534] mb-1">
+                <div className="bg-[#EDF5F1]/65 border-l-2 border-[#166534] px-4 py-3.5">
+                  <p className="text-[11.5px] font-black text-[#166534] mb-1.5">
                     다음 회차 처방 &amp; 가정 협조
                   </p>
                   <p className="text-[#1F2937] whitespace-pre-wrap">{fb.prescription}</p>
                 </div>
 
-                {(latestRetestDateStr || latestFollowupLabel) && (
+                {(latestRetestDateStr || latestIsSecondRetest || latestFollowupLabel) && (
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {latestRetestDateStr && (
+                    {latestIsSecondRetest ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-[12px] font-bold">
+                        <Calendar className="w-3.5 h-3.5" />
+                        단어 재재시 예정{latestRetestDateStr ? `: ${latestRetestDateStr}` : ""} (1차 재시 {latestRec?.retest_score}점)
+                      </span>
+                    ) : latestRetestDateStr ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412] text-[12px] font-bold">
                         <Calendar className="w-3.5 h-3.5" />
                         단어 재시험 예정: {latestRetestDateStr}
                       </span>
-                    )}
+                    ) : null}
                     {latestFollowupLabel && (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FBF5EC] border border-[#F3E2C7] text-[#92400E] text-[12px] font-bold">
                         <Calendar className="w-3.5 h-3.5" />

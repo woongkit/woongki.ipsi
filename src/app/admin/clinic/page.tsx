@@ -54,6 +54,8 @@ interface ClinicDraft {
 interface RetestDraft {
   retest_date: string;
   retest_score: string;
+  retest2_date: string;
+  retest2_score: string;
   retest_completed: boolean;
   retest_reason: string;
 }
@@ -78,7 +80,7 @@ const DEFAULT_HOMEWORK_PRESETS = [
   "지문 구문 표시와 모르는 어휘 정리가 매우 꼼꼼함",
   "일부 문항 미풀이·채점 누락 — 현장에서 즉시 보완 점검 완료",
   "풀이 완료했으나 오답 근거 파악이 약해 재점검 지도",
-  "과제 미지참/미완료 — 금·토 의무 클리닉에서 마무리 후 귀가 예정",
+  "과제 미지참/미완료 — 다음 수업 전까지 마무리 후 점검 예정",
 ];
 
 const DEFAULT_CLINIC_PRESETS = [
@@ -442,6 +444,8 @@ export default function AdminClinicHubPage() {
     return {
       retest_date: rec.retest_date || "",
       retest_score: rec.retest_score !== null && rec.retest_score !== undefined ? String(rec.retest_score) : "",
+      retest2_date: rec.retest2_date || "",
+      retest2_score: rec.retest2_score !== null && rec.retest2_score !== undefined ? String(rec.retest2_score) : "",
       retest_completed: Boolean(rec.retest_completed),
       retest_reason: rec.retest_reason || "",
     };
@@ -453,13 +457,20 @@ export default function AdminClinicHubPage() {
     if (patch.retest_score !== undefined && patch.retest_score !== "" && Number(patch.retest_score) >= 90) {
       next.retest_completed = true;
     }
+    if (patch.retest2_score !== undefined && patch.retest2_score !== "" && Number(patch.retest2_score) >= 90) {
+      next.retest_completed = true;
+    }
     setRetestDrafts((d) => ({ ...d, [rec.id]: next }));
   }
 
   async function saveRetest(rec: DailyRecord, studentName: string) {
     const d = getRetestDraft(rec);
     const parsedScore = d.retest_score.trim() === "" ? null : Math.max(0, Math.min(100, Number(d.retest_score)));
-    if (d.retest_completed && (parsedScore === null || parsedScore < 90) && !d.retest_reason.trim()) {
+    const parsedScore2 = d.retest2_score.trim() === "" ? null : Math.max(0, Math.min(100, Number(d.retest2_score)));
+    const passedByScore =
+      (parsedScore !== null && parsedScore >= 90) ||
+      (parsedScore2 !== null && parsedScore2 >= 90);
+    if (d.retest_completed && !passedByScore && !d.retest_reason.trim()) {
       toast.error("90점 미만 완료 시 사유(예: 오답 5번씩 정리)를 입력해 주세요.");
       return;
     }
@@ -476,6 +487,8 @@ export default function AdminClinicHubPage() {
           retest_required: true,
           retest_date: d.retest_date || null,
           retest_score: parsedScore,
+          retest2_date: d.retest2_date || null,
+          retest2_score: parsedScore2,
           retest_completed: d.retest_completed,
           retest_reason: d.retest_reason,
         }),
@@ -500,7 +513,7 @@ export default function AdminClinicHubPage() {
   async function saveScheduleDate(
     rec: DailyRecord,
     studentName: string,
-    field: "retest_date" | "makeup_date",
+    field: "retest_date" | "retest2_date" | "makeup_date",
     value: string
   ) {
     setSavingId(`${rec.id}-${field}`);
@@ -522,7 +535,12 @@ export default function AdminClinicHubPage() {
         return;
       }
       setRecords((prev) => prev.map((r) => (r.id === json.record.id ? json.record : r)));
-      const label = field === "retest_date" ? "재시험 일자" : "보완 일자";
+      const label =
+        field === "retest_date"
+          ? "재시험 일자"
+          : field === "retest2_date"
+            ? "재재시 일자"
+            : "보완 일자";
       toast.success(
         value
           ? `${studentName} ${label}(${formatKoreanShortDate(value)}) 반영 완료`
@@ -881,7 +899,15 @@ export default function AdminClinicHubPage() {
                     if (!stu) return null;
                     const d = getRetestDraft(rec);
                     const scoreNum = d.retest_score.trim() === "" ? null : Number(d.retest_score);
-                    const needsReason = d.retest_completed && (scoreNum === null || scoreNum < 90);
+                    const score2Num = d.retest2_score.trim() === "" ? null : Number(d.retest2_score);
+                    const failedFirstRetest =
+                      scoreNum !== null && !Number.isNaN(scoreNum) && scoreNum < 90;
+                    const showRetest2Row =
+                      failedFirstRetest || Boolean(d.retest2_date) || d.retest2_score.trim() !== "";
+                    const passedByScore =
+                      (scoreNum !== null && scoreNum >= 90) ||
+                      (score2Num !== null && score2Num >= 90);
+                    const needsReason = d.retest_completed && !passedByScore;
                     return (
                       <div key={rec.id} className="p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -900,6 +926,11 @@ export default function AdminClinicHubPage() {
                             ) : (
                               <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 text-[11px] font-bold">
                                 1차 {rec.vocab_score}점
+                              </span>
+                            )}
+                            {failedFirstRetest && !d.retest_completed && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black">
+                                재시 {scoreNum}점 미통과 · 재재시 대상
                               </span>
                             )}
                           </div>
@@ -960,6 +991,46 @@ export default function AdminClinicHubPage() {
                             </button>
                           </div>
                         </div>
+
+                        {/* Re-retest (2nd Retest) Row when 1st retest score < 90 */}
+                        {showRetest2Row && (
+                          <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10.5px] font-black">
+                                재재시 일정
+                              </span>
+                              <span className="font-bold text-rose-900">
+                                {failedFirstRetest
+                                  ? `1차 재시험 ${scoreNum}점 미통과 → 재재시 일정·점수 입력 (학부모 피드백 자동 반영)`
+                                  : "2차 재시험(재재시) 일정 · 점수"}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="flex items-center gap-1.5 border border-rose-300 rounded-lg px-2.5 py-1 bg-white">
+                                <span className="text-[11px] font-bold text-rose-700">재재시일</span>
+                                <input
+                                  type="date"
+                                  value={d.retest2_date}
+                                  onChange={(e) => patchRetest(rec, { retest2_date: e.target.value })}
+                                  className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                                />
+                              </label>
+                              <div className="flex items-center gap-1.5 border border-rose-200 rounded-lg px-2.5 py-1 bg-white">
+                                <span className="text-[11px] font-semibold text-rose-700">재재시</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={d.retest2_score}
+                                  onChange={(e) => patchRetest(rec, { retest2_score: e.target.value })}
+                                  placeholder="-"
+                                  className="w-11 text-center font-bold focus:outline-none"
+                                />
+                                <span className="text-[11px] text-slate-400">/ 100</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
 
                         {(needsReason || d.retest_reason) && (
                           <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-3 space-y-2">
@@ -1211,24 +1282,45 @@ export default function AdminClinicHubPage() {
                             재시험 · 클리닉 보완 방식 (문구 자동 반영)
                           </span>
                           {showRetestDatePicker && (
-                            <label className="inline-flex items-center gap-1.5 font-bold text-orange-800">
-                              <Calendar className="w-3.5 h-3.5 text-orange-600" />
-                              <span>단어 재시험 일자:</span>
-                              <input
-                                type="date"
-                                value={rec.retest_date || ""}
-                                disabled={savingId === `${rec.id}-retest_date`}
-                                onChange={(e) =>
-                                  saveScheduleDate(rec, stu.name, "retest_date", e.target.value)
-                                }
-                                className="px-2 py-0.5 bg-white border border-orange-300 rounded text-xs font-bold text-slate-900"
-                              />
-                              {rec.retest_date && (
-                                <span className="text-[11px] text-orange-700">
-                                  ({formatKoreanShortDate(rec.retest_date)})
-                                </span>
-                              )}
-                            </label>
+                            rec.retest_score !== null && rec.retest_score !== undefined && rec.retest_score < 90 ? (
+                              <label className="inline-flex items-center gap-1.5 font-bold text-rose-800">
+                                <Calendar className="w-3.5 h-3.5 text-rose-600" />
+                                <span>재시험({rec.retest_score}점 미통과) → 재재시 일자:</span>
+                                <input
+                                  type="date"
+                                  value={rec.retest2_date || ""}
+                                  disabled={savingId === `${rec.id}-retest2_date`}
+                                  onChange={(e) =>
+                                    saveScheduleDate(rec, stu.name, "retest2_date", e.target.value)
+                                  }
+                                  className="px-2 py-0.5 bg-white border border-rose-300 rounded text-xs font-bold text-slate-900"
+                                />
+                                {rec.retest2_date && (
+                                  <span className="text-[11px] text-rose-700">
+                                    ({formatKoreanShortDate(rec.retest2_date)})
+                                  </span>
+                                )}
+                              </label>
+                            ) : (
+                              <label className="inline-flex items-center gap-1.5 font-bold text-orange-800">
+                                <Calendar className="w-3.5 h-3.5 text-orange-600" />
+                                <span>단어 재시험 일자:</span>
+                                <input
+                                  type="date"
+                                  value={rec.retest_date || ""}
+                                  disabled={savingId === `${rec.id}-retest_date`}
+                                  onChange={(e) =>
+                                    saveScheduleDate(rec, stu.name, "retest_date", e.target.value)
+                                  }
+                                  className="px-2 py-0.5 bg-white border border-orange-300 rounded text-xs font-bold text-slate-900"
+                                />
+                                {rec.retest_date && (
+                                  <span className="text-[11px] text-orange-700">
+                                    ({formatKoreanShortDate(rec.retest_date)})
+                                  </span>
+                                )}
+                              </label>
+                            )
                           )}
                           {showMakeupDatePicker && (
                             <div className="flex flex-wrap items-center gap-1.5">

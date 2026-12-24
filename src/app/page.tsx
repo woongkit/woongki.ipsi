@@ -215,26 +215,39 @@ export default async function HomePage() {
   if (pendingRetests.length > 0) {
     const top = pendingRetests[0];
     const dt = formatKoreanShortDate(top.retest_date);
+    const dt2 = formatKoreanShortDate(top.retest2_date);
     const recDt = formatKoreanShortDate(top.record_date);
     const isAbsentRetest = top.attendance === "absent";
+    const isSecondRetest =
+      top.retest_score !== null && top.retest_score !== undefined && top.retest_score < 90;
     personalAlerts.push({
       id: "retest",
       tone: "rose",
-      badge: isAbsentRetest ? "결석 · 단어 보충" : "단어 재시험",
-      title: isAbsentRetest
-        ? dt
-          ? `${dt} 결석분 단어 시험 보충 필요 (${recDt} 결석)`
-          : `${recDt} 결석분 단어 시험 보충 필요 (90점 통과)`
-        : dt
-          ? `${dt} 단어 재시험 통과 필요 (${recDt} 1차 ${top.vocab_score}점)`
-          : `단어 재시험 대상 (${recDt} 1차 ${top.vocab_score}점 · 90점 통과)`,
-      detail: isAbsentRetest
-        ? "결석한 회차의 단어 시험을 보충 응시해야 해요. 해당 회차 단어 범위를 미리 암기해 오세요."
-        : pendingRetests.length > 1
-          ? `미통과 회차가 총 ${pendingRetests.length}건 있어요. 내 단어 오답장에서 틀린 단어를 먼저 복습하세요.`
-          : "내 단어 오답장에서 틀린 단어를 먼저 복습하고 재시험을 준비하세요.",
-      href: isAbsentRetest ? "/notice" : `/vocab-wrongs/${studentId}`,
-      ctaLabel: isAbsentRetest ? "단어 범위 확인" : "단어 오답장 복습",
+      badge: isSecondRetest
+        ? "단어 재재시"
+        : isAbsentRetest
+          ? "결석 · 단어 보충"
+          : "단어 재시험",
+      title: isSecondRetest
+        ? dt2
+          ? `${dt2} 단어 재재시 통과 필요 (재시험 ${top.retest_score}점 미통과)`
+          : `단어 재재시 대상 (재시험 ${top.retest_score}점 · 90점 통과)`
+        : isAbsentRetest
+          ? dt
+            ? `${dt} 결석분 단어 시험 보충 필요 (${recDt} 결석)`
+            : `${recDt} 결석분 단어 시험 보충 필요 (90점 통과)`
+          : dt
+            ? `${dt} 단어 재시험 통과 필요 (${recDt} 1차 ${top.vocab_score}점)`
+            : `단어 재시험 대상 (${recDt} 1차 ${top.vocab_score}점 · 90점 통과)`,
+      detail: isSecondRetest
+        ? "1차 재시험에서 기준 점수에 조금 못 미쳤어요. 틀린 단어를 한 번 더 집중 암기해서 재재시에서 꼭 통과해요!"
+        : isAbsentRetest
+          ? "결석한 회차의 단어 시험을 보충 응시해야 해요. 해당 회차 단어 범위를 미리 암기해 오세요."
+          : pendingRetests.length > 1
+            ? `미통과 회차가 총 ${pendingRetests.length}건 있어요. 내 단어 오답장에서 틀린 단어를 먼저 복습하세요.`
+            : "내 단어 오답장에서 틀린 단어를 먼저 복습하고 재시험을 준비하세요.",
+      href: isAbsentRetest && !isSecondRetest ? "/notice" : `/vocab-wrongs/${studentId}`,
+      ctaLabel: isAbsentRetest && !isSecondRetest ? "단어 범위 확인" : "단어 오답장 복습",
     });
   }
 

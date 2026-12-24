@@ -39,6 +39,8 @@ type RecordInput = {
   retest_required?: boolean;
   retest_date?: string | null;
   retest_score?: number | string | null;
+  retest2_date?: string | null;
+  retest2_score?: number | string | null;
   retest_completed?: boolean;
   retest_reason?: string;
   weekend_summon?: boolean;
@@ -65,6 +67,8 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     retest_required,
     retest_date,
     retest_score,
+    retest2_date,
+    retest2_score,
     retest_completed,
     retest_reason,
     weekend_summon,
@@ -94,6 +98,18 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
         ? null
         : Math.max(0, Math.min(100, Number(retest_score)))
       : existing?.retest_score ?? null;
+  const finalRetest2Date =
+    retest2_date !== undefined
+      ? typeof retest2_date === "string" && retest2_date.trim()
+        ? retest2_date.trim()
+        : null
+      : existing?.retest2_date ?? null;
+  const finalRetest2Score =
+    retest2_score !== undefined
+      ? retest2_score === null || retest2_score === ""
+        ? null
+        : Math.max(0, Math.min(100, Number(retest2_score)))
+      : existing?.retest2_score ?? null;
   const finalRetestDone =
     retest_completed !== undefined
       ? Boolean(retest_completed)
@@ -154,6 +170,8 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     retest_required: finalRetestReq,
     retest_date: finalRetestDate,
     retest_score: finalRetestScore,
+    retest2_date: finalRetest2Date,
+    retest2_score: finalRetest2Score,
     retest_completed: finalRetestDone,
     retest_reason: finalRetestReason,
     weekend_summon: weekend_summon !== undefined ? Boolean(weekend_summon) : autoSummon,
