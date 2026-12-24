@@ -169,6 +169,86 @@ export function formatClinicFollowupLabel(
   return "";
 }
 
+/**
+ * Parse various Korean/ISO first-day strings ("2026-12-28", "12/28(월)", "12월 28일", "1/4")
+ * into canonical "YYYY-MM-DD" ISO date string.
+ */
+export function parseFirstDayToIso(
+  raw?: string | null,
+  referenceDateIso?: string
+): string | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (!s) return null;
+
+  const isoMatch = s.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    }
+  }
+
+  const mdMatch = s.match(/(\d{1,2})\s*(?:[/.]|월)\s*(\d{1,2})\s*일?/);
+  if (mdMatch) {
+    const m = Number(mdMatch[1]);
+    const d = Number(mdMatch[2]);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      let refY = new Date().getFullYear();
+      let refM = new Date().getMonth() + 1;
+      if (referenceDateIso && /^\d{4}-\d{2}-\d{2}$/.test(referenceDateIso)) {
+        const [ry, rm] = referenceDateIso.split("-").map(Number);
+        refY = ry;
+        refM = rm;
+      }
+      let y = refY;
+      if (refM >= 11 && m <= 3) y = refY + 1;
+      else if (refM <= 2 && m >= 11) y = refY - 1;
+      return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    }
+  }
+
+  return null;
+}
+
+export function getStudentFirstDayIso(
+  stu: Pick<WkStudentRow, "onboarding" | "memo">,
+  referenceDateIso?: string
+): string | null {
+  const fromOb = parseFirstDayToIso(stu.onboarding?.firstDay, referenceDateIso);
+  if (fromOb) return fromOb;
+  const memo = stu.memo || "";
+  const memoMatch = memo.match(/(?:첫\s*등원|첫\s*수업|등원일)\s*[:：]?\s*([0-9./월일\s()-]+)/);
+  if (memoMatch) {
+    return parseFirstDayToIso(memoMatch[1], referenceDateIso);
+  }
+  return null;
+}
+
+export function getStudentDateStatus(
+  stu: Pick<WkStudentRow, "onboarding" | "memo">,
+  targetDateIso: string
+): {
+  status: "before_start" | "first_day" | "active";
+  firstDayIso: string | null;
+  firstDayLabel: string;
+} {
+  const firstDayIso = getStudentFirstDayIso(stu, targetDateIso);
+  if (!firstDayIso || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateIso)) {
+    return { status: "active", firstDayIso: null, firstDayLabel: "" };
+  }
+  const firstDayLabel = formatKoreanShortDate(firstDayIso);
+  if (targetDateIso < firstDayIso) {
+    return { status: "before_start", firstDayIso, firstDayLabel };
+  }
+  if (targetDateIso === firstDayIso) {
+    return { status: "first_day", firstDayIso, firstDayLabel };
+  }
+  return { status: "active", firstDayIso, firstDayLabel };
+}
+
 export const CLINIC_GRADE_META: Record<
   ClinicGrade,
   { label: string; shortLabel: string; desc: string; badgeCls: string }

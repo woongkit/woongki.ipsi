@@ -19,6 +19,7 @@ import {
   AttendanceStatus,
   DailyRecord,
   getMonthlyAttendanceCount,
+  getStudentDateStatus,
   WkStudentRow,
 } from "@/lib/wk-ops";
 
@@ -56,18 +57,29 @@ export default function AdminAttendancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filtered = useMemo(() => {
-    return students.filter((s) => {
+  const { filtered, preEnrollmentCount } = useMemo(() => {
+    const active: WkStudentRow[] = [];
+    let preCount = 0;
+    for (const s of students) {
       const cls = normalizeClassName(s.class_name);
       if (selectedClass === "today") {
-        if (dayInfo.classIds.length > 0 && !dayInfo.classIds.includes(cls)) return false;
+        if (dayInfo.classIds.length > 0 && !dayInfo.classIds.includes(cls)) continue;
       } else if (selectedClass !== "all" && cls !== selectedClass) {
-        return false;
+        continue;
       }
-      if (search.trim() && !s.name.includes(search.trim())) return false;
-      return true;
-    });
-  }, [students, selectedClass, search, dayInfo]);
+      if (search.trim() && !s.name.includes(search.trim())) continue;
+
+      const hasRecord = records.some(
+        (r) => r.student_id === s.id && r.record_date === recordDate
+      );
+      if (getStudentDateStatus(s, recordDate).status === "before_start" && !hasRecord) {
+        preCount += 1;
+        continue;
+      }
+      active.push(s);
+    }
+    return { filtered: active, preEnrollmentCount: preCount };
+  }, [students, selectedClass, search, dayInfo, recordDate, records]);
 
   function getTodayRecord(studentId: string): DailyRecord | undefined {
     return records.find((r) => r.student_id === studentId && r.record_date === recordDate);
@@ -249,6 +261,9 @@ export default function AdminAttendancePage() {
           <span>결석 <strong className="text-rose-600 ml-1">{summary.absent}명</strong></span>
           <span>조퇴 <strong className="text-blue-600 ml-1">{summary.early_leave}명</strong></span>
           {summary.unset > 0 && <span className="text-slate-400">미체크 {summary.unset}명</span>}
+          {preEnrollmentCount > 0 && (
+            <span className="text-indigo-600">첫 등원 전 {preEnrollmentCount}명 자동 제외</span>
+          )}
         </div>
 
         {/* Attendance List */}

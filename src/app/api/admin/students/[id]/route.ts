@@ -29,7 +29,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.parent_phone !== undefined) updates.parent_phone = String(body.parent_phone).trim() || null;
   if (body.tuition !== undefined) updates.tuition = Number(body.tuition) || 320000;
   if (body.memo !== undefined) updates.memo = String(body.memo).trim() || null;
-  if (body.onboarding !== undefined) updates.onboarding = body.onboarding;
+  if (body.onboarding !== undefined) {
+    if (body.onboarding && typeof body.onboarding === "object") {
+      const { data: existing } = await db
+        .from("students")
+        .select("onboarding")
+        .eq("id", studentId)
+        .maybeSingle();
+      const prevOb =
+        existing?.onboarding && typeof existing.onboarding === "object"
+          ? (existing.onboarding as Record<string, unknown>)
+          : {};
+      updates.onboarding = { ...prevOb, ...body.onboarding };
+    } else {
+      updates.onboarding = body.onboarding;
+    }
+  }
 
   if (Object.keys(updates).length === 0)
     return NextResponse.json({ error: "수정할 항목이 없습니다." }, { status: 400 });

@@ -9,6 +9,7 @@ import { AddStudentForm } from "./AddStudentForm";
 import { DeleteStudentButton } from "./DeleteStudentButton";
 import { EditStudentButton } from "./EditStudentButton";
 import { normalizeClassName } from "@/lib/classes";
+import { formatKoreanShortDate, getStudentFirstDayIso } from "@/lib/wk-ops";
 
 export default async function StudentsPage() {
   const supabase = await createClient();
@@ -80,6 +81,7 @@ export default async function StudentsPage() {
                           <th className="text-left py-3 px-4 font-bold text-slate-700">로그인 코드</th>
                           <th className="text-left py-3 px-4 font-bold text-slate-700 hidden sm:table-cell">학생 연락처</th>
                           <th className="text-left py-3 px-4 font-bold text-slate-700 hidden sm:table-cell">학부모 연락처</th>
+                          <th className="text-left py-3 px-4 font-bold text-slate-700 hidden md:table-cell">첫 등원일</th>
                           <th className="text-right py-3 px-4 font-bold text-slate-700 hidden md:table-cell">원비</th>
                           <th className="py-3 px-4"></th>
                         </tr>
@@ -104,6 +106,18 @@ export default async function StudentsPage() {
                             <td className="py-3 px-4 font-mono text-xs text-slate-600 hidden sm:table-cell">
                               {student.parent_phone || "-"}
                             </td>
+                            <td className="py-3 px-4 text-xs text-slate-600 hidden md:table-cell">
+                              {(() => {
+                                const fdIso = getStudentFirstDayIso(student);
+                                return fdIso ? (
+                                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">
+                                    {formatKoreanShortDate(fdIso)}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">-</span>
+                                );
+                              })()}
+                            </td>
                             <td className="py-3 px-4 text-right text-xs text-slate-600 tabular-nums hidden md:table-cell">
                               {student.tuition ? `${Number(student.tuition).toLocaleString("ko-KR")}원` : "-"}
                             </td>
@@ -117,6 +131,7 @@ export default async function StudentsPage() {
                                   studentPhone={student.student_phone || ""}
                                   parentPhone={student.parent_phone || ""}
                                   tuition={student.tuition || 320000}
+                                  firstDay={student.onboarding?.firstDay || ""}
                                 />
                                 <DeleteStudentButton id={student.id} name={student.name} />
                               </div>

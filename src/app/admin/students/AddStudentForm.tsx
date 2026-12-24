@@ -17,6 +17,7 @@ const defaultForm = {
   class_name: "심학1",
   student_phone: "",
   parent_phone: "",
+  first_day: "",
   tuition: "320000",
   memo: "",
 };
@@ -48,6 +49,9 @@ export function AddStudentForm() {
           parent_phone: form.parent_phone.trim() || null,
           tuition: Number(form.tuition) || getClassDef(form.class_name).defaultTuition,
           memo: form.memo.trim() || null,
+          ...(form.first_day.trim()
+            ? { onboarding: { isNewStudent: true, firstDay: form.first_day.trim() } }
+            : {}),
         },
       ]);
       if (error) {
@@ -139,6 +143,14 @@ export function AddStudentForm() {
               placeholder="010-9876-5432"
               value={form.parent_phone}
               onChange={(e) => setForm({ ...form, parent_phone: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>첫 등원일 (선택 · 이전 날짜 자동 제외)</Label>
+            <Input
+              type="date"
+              value={form.first_day}
+              onChange={(e) => setForm({ ...form, first_day: e.target.value })}
             />
           </div>
           <div className="space-y-1.5">

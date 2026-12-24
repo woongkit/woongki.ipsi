@@ -27,6 +27,7 @@ import {
   formatKoreanPhone,
   formatKoreanShortDate,
   getSmsByteLength,
+  getStudentDateStatus,
   HOMEWORK_META,
   HomeworkStatus,
   isVocabNotTaken,
@@ -224,12 +225,24 @@ export default function AdminClinicHubPage() {
     () =>
       students.filter((s) => {
         const cls = normalizeClassName(s.class_name);
-        if (selectedClass === "today") {
-          return dayInfo.classIds.length === 0 ? true : dayInfo.classIds.includes(cls);
+        const matchesClass =
+          selectedClass === "today"
+            ? dayInfo.classIds.length === 0
+              ? true
+              : dayInfo.classIds.includes(cls)
+            : selectedClass === "all"
+              ? true
+              : cls === selectedClass;
+        if (!matchesClass) return false;
+        const hasRecOnDate = records.some(
+          (r) => r.student_id === s.id && r.record_date === recordDate
+        );
+        if (getStudentDateStatus(s, recordDate).status === "before_start" && !hasRecOnDate) {
+          return false;
         }
-        return selectedClass === "all" ? true : cls === selectedClass;
+        return true;
       }),
-    [students, selectedClass, dayInfo]
+    [students, selectedClass, dayInfo, recordDate, records]
   );
 
   function getRecord(studentId: string): DailyRecord | undefined {

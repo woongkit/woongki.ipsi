@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { WK_CLASSES } from "@/lib/classes";
+import { parseFirstDayToIso } from "@/lib/wk-ops";
 
 export function EditStudentButton({
   id,
@@ -12,6 +13,7 @@ export function EditStudentButton({
   studentPhone = "",
   parentPhone = "",
   tuition = 320000,
+  firstDay = "",
 }: {
   id: string;
   name: string;
@@ -20,6 +22,7 @@ export function EditStudentButton({
   studentPhone?: string;
   parentPhone?: string;
   tuition?: number;
+  firstDay?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState(studentCode);
@@ -27,6 +30,9 @@ export function EditStudentButton({
   const [sPhone, setSPhone] = useState(studentPhone || "");
   const [pPhone, setPPhone] = useState(parentPhone || "");
   const [fee, setFee] = useState(String(tuition || 320000));
+  const [firstDayIso, setFirstDayIso] = useState(
+    () => parseFirstDayToIso(firstDay) || ""
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -43,6 +49,7 @@ export function EditStudentButton({
         student_phone: sPhone.trim(),
         parent_phone: pPhone.trim(),
         tuition: Number(fee) || 320000,
+        onboarding: { firstDay: firstDayIso.trim() },
       }),
     });
     const data = await res.json();
@@ -106,6 +113,28 @@ export function EditStudentButton({
                   placeholder="010-0000-0000"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 bg-white"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  첫 등원일 (설정 시 이전 날짜 출결·클리닉 자동 제외)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    value={firstDayIso}
+                    onChange={(e) => setFirstDayIso(e.target.value)}
+                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 bg-white"
+                  />
+                  {firstDayIso && (
+                    <button
+                      type="button"
+                      onClick={() => setFirstDayIso("")}
+                      className="px-2.5 py-2 text-xs font-semibold text-slate-500 hover:text-slate-900 border border-slate-300 rounded-lg"
+                    >
+                      해제
+                    </button>
+                  )}
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">월 수강료 (원)</label>

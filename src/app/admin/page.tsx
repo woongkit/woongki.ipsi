@@ -42,6 +42,7 @@ import {
   DailyRecord,
   detectClinicFollowup,
   formatKoreanShortDate,
+  getStudentDateStatus,
   HOMEWORK_META,
   HomeworkStatus,
   WkStudentRow,
@@ -263,17 +264,6 @@ export default function AdminTodayBoardPage() {
     };
   }, [recordDate]);
 
-  const classStudents = useMemo(() => {
-    return students.filter((s) => {
-      const cls = normalizeClassName(s.class_name);
-      if (selectedClass === "today") {
-        return dayInfo.classIds.length === 0 ? true : dayInfo.classIds.includes(cls);
-      }
-      if (selectedClass === "all") return true;
-      return cls === selectedClass;
-    });
-  }, [students, selectedClass, dayInfo]);
-
   const recordByStudentId = useMemo(() => {
     const map = new Map<string, DailyRecord>();
     for (const r of records) {
@@ -283,6 +273,31 @@ export default function AdminTodayBoardPage() {
     }
     return map;
   }, [records, recordDate]);
+
+  const { classStudents, preEnrollmentStudents } = useMemo(() => {
+    const active: WkStudentRow[] = [];
+    const pre: Array<{ student: WkStudentRow; firstDayLabel: string }> = [];
+    for (const s of students) {
+      const cls = normalizeClassName(s.class_name);
+      const matchesClass =
+        selectedClass === "today"
+          ? dayInfo.classIds.length === 0
+            ? true
+            : dayInfo.classIds.includes(cls)
+          : selectedClass === "all"
+            ? true
+            : cls === selectedClass;
+      if (!matchesClass) continue;
+
+      const dateStatus = getStudentDateStatus(s, recordDate);
+      if (dateStatus.status === "before_start" && !recordByStudentId.has(s.id)) {
+        pre.push({ student: s, firstDayLabel: dateStatus.firstDayLabel });
+      } else {
+        active.push(s);
+      }
+    }
+    return { classStudents: active, preEnrollmentStudents: pre };
+  }, [students, selectedClass, dayInfo, recordDate, recordByStudentId]);
 
   // Map today's QR vocab scores by normalized class + name (or name fallback)
   const qrScoreByStudentId = useMemo(() => {
@@ -323,10 +338,13 @@ export default function AdminTodayBoardPage() {
       };
     }
     // ZERO FAKE DEFAULTS: unentered student starts truly blank
+    // Exception: on a student's exact first day, previous homework is naturally "none"
+    const stu = students.find((s) => s.id === studentId);
+    const isFirstDay = stu ? getStudentDateStatus(stu, recordDate).status === "first_day" : false;
     return {
       attendance: null,
       vocab_score: "",
-      homework_status: null,
+      homework_status: isFirstDay ? "none" : null,
       clinic_grade: null,
       followup_plan: "",
       retest_date: "",
@@ -1171,6 +1189,11 @@ export default function AdminTodayBoardPage() {
                         {cls}
                       </span>
                       <span className="text-[15.5px] font-black text-[#111113]">{stu.name}</span>
+                      {getStudentDateStatus(stu, recordDate).status === "first_day" && (
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-black">
+                          오늘 첫 등원
+                        </span>
+                      )}
 
                       {saved && !isDirty && validation.isComplete ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
@@ -1565,6 +1588,38 @@ export default function AdminTodayBoardPage() {
           </div>
         )}
       </section>
+
+      {/* ── Pre-Enrollment Students Excluded Automatically ── */}
+      {preEnrollmentStudents.length > 0 && (
+        <section className="bg-[#FAFAFB] border border-[#E4E4E7] rounded-2xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-black text-[#52525B]">
+                첫 등원 전 학생 ({preEnrollmentStudents.length}명 · 오늘 출결·클리닉 자동 제외)
+              </span>
+            </div>
+            <Link
+              href="/admin/students"
+              className="text-[11.5px] font-bold text-[#71717A] hover:text-[#111113]"
+            >
+              첫 등원일 수정 →
+            </Link>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {preEnrollmentStudents.map(({ student: s, firstDayLabel }) => (
+              <span
+                key={s.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-[#E4E4E7] text-[12px] text-[#52525B]"
+              >
+                <span className="font-bold text-[#111113]">{s.name}</span>
+                <span className="text-[11px] text-[#71717A]">
+                  ({normalizeClassName(s.class_name)} · {firstDayLabel} 첫 등원 예정)
+                </span>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ── Sticky Floating Bulk Save Button ── */}
       {dirtyStudentIds.length > 0 && (
