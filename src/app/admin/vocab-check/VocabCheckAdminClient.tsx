@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import toast from "react-hot-toast";
 import {
+  AlertCircle,
   CheckCircle2,
   Copy,
   Download,
@@ -15,6 +16,7 @@ import {
   Trash2,
   UploadCloud,
 } from "lucide-react";
+import { getLocalTodayIso, normalizeClassName } from "@/lib/classes";
 import {
   parseWordListText,
   VOCAB_CLASS_OPTIONS,
@@ -22,6 +24,15 @@ import {
   type VocabCheckSubmission,
   type VocabClassId,
 } from "@/lib/vocab-check";
+import { getStudentDateStatus, type OnboardingState } from "@/lib/wk-ops";
+
+interface RosterStudent {
+  id: string;
+  name: string;
+  class_name: string | null;
+  onboarding?: OnboardingState | null;
+  memo?: string | null;
+}
 
 const QUICK_TOTALS = [30, 40, 50, 60, 80, 100];
 const CLASS_FILTERS: Array<"전체" | VocabClassId> = ["전체", ...VOCAB_CLASS_OPTIONS];
@@ -30,6 +41,7 @@ export function VocabCheckAdminClient() {
   const [sessions, setSessions] = useState<VocabCheckSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
   const [submissions, setSubmissions] = useState<VocabCheckSubmission[]>([]);
+  const [rosterStudents, setRosterStudents] = useState<RosterStudent[]>([]);
   const [loading, setLoading] = useState(true);
   const [showQr, setShowQr] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -70,6 +82,9 @@ export function VocabCheckAdminClient() {
         const picked = targetSessionId || data.selectedSessionId || list[0]?.id || "";
         setSelectedSessionId(picked);
         setSubmissions((data.submissions as VocabCheckSubmission[]) || []);
+        if (Array.isArray(data.students)) {
+          setRosterStudents(data.students as RosterStudent[]);
+        }
         if (list.length === 0) setShowCreate(true);
       } catch (err: unknown) {
         if (!silent) {
@@ -83,7 +98,13 @@ export function VocabCheckAdminClient() {
   );
 
   useEffect(() => {
-    fetchData();
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const sessParam = sp.get("session") || sp.get("sessionId") || undefined;
+      fetchData(sessParam);
+    } else {
+      fetchData();
+    }
   }, [fetchData]);
 
   useEffect(() => {
@@ -243,6 +264,113 @@ export function VocabCheckAdminClient() {
     if (classFilter === "전체") return submissions;
     return submissions.filter((s) => s.class_name === classFilter);
   }, [submissions, classFilter]);
+
+  const rosterStatus = useMemo(() => {
+    if (!activeSession) {
+      return {
+        totalExpected: 0,
+        submittedRosterCount: 0,
+        missingStudents: [] as Array<{ id: string; name: string; className: string }>,
+        preEnrollmentExcluded: [] as Array<{
+          id: string;
+          name: string;
+          className: string;
+          firstDayLabel: string;
+        }>,
+        showClassBadge: false,
+      };
+    }
+
+    const sessionCls =
+      activeSession.class_name && activeSession.class_name !== "전체"
+        ? normalizeClassName(activeSession.class_name)
+        : null;
+    const targetClasses = new Set<string>(
+      classFilter !== "전체"
+        ? [classFilter]
+        : sessionCls
+          ? [sessionCls]
+          : [...VOCAB_CLASS_OPTIONS]
+    );
+    const refDate =
+      activeSession.test_date && /^\d{4}-\d{2}-\d{2}$/.test(activeSession.test_date)
+        ? activeSession.test_date
+        : getLocalTodayIso();
+
+    const activeRoster: Array<{ id: string; name: string; className: string }> = [];
+    const preEnrollmentExcluded: Array<{
+      id: string;
+      name: string;
+      className: string;
+      firstDayLabel: string;
+    }> = [];
+
+    for (const stu of rosterStudents) {
+      const cls = normalizeClassName(stu.class_name);
+      if (!targetClasses.has(cls)) continue;
+      const dateStatus = getStudentDateStatus(stu, refDate);
+      if (dateStatus.status === "before_start") {
+        preEnrollmentExcluded.push({
+          id: stu.id,
+          name: stu.name,
+          className: cls,
+          firstDayLabel: dateStatus.firstDayLabel,
+        });
+      } else {
+        activeRoster.push({ id: stu.id, name: stu.name, className: cls });
+      }
+    }
+
+    const subKeySet = new Set(
+      filteredSubmissions.map(
+        (s) => `${normalizeClassName(s.class_name)}::${s.student_name.trim()}`
+      )
+    );
+    const subNameSet = new Set(
+      filteredSubmissions.map((s) => s.student_name.trim())
+    );
+
+    const missingStudents: Array<{ id: string; name: string; className: string }> = [];
+    let submittedRosterCount = 0;
+
+    for (const stu of activeRoster) {
+      const stuName = stu.name.trim();
+      const hasDup =
+        activeRoster.filter((o) => o.name.trim() === stuName).length > 1;
+      const submitted =
+        subKeySet.has(`${stu.className}::${stuName}`) ||
+        (!hasDup && subNameSet.has(stuName));
+      if (submitted) {
+        submittedRosterCount += 1;
+      } else {
+        missingStudents.push(stu);
+      }
+    }
+
+    return {
+      totalExpected: activeRoster.length,
+      submittedRosterCount,
+      missingStudents,
+      preEnrollmentExcluded,
+      showClassBadge: targetClasses.size > 1,
+    };
+  }, [activeSession, rosterStudents, classFilter, filteredSubmissions]);
+
+  const handleCopyMissingReminder = async () => {
+    if (!activeSession || rosterStatus.missingStudents.length === 0) return;
+    const names = rosterStatus.missingStudents
+      .map((s) => (rosterStatus.showClassBadge ? `${s.name}(${s.className})` : s.name))
+      .join(", ");
+    const msg = [
+      `[${activeSession.class_name}] ${activeSession.title} 단어 오답 QR 미제출자 (${rosterStatus.missingStudents.length}명)`,
+      `미제출: ${names}`,
+      ``,
+      `채점 후 틀린 번호를 아래 링크에 입력해 주세요!`,
+      `▶ ${qrUrl}`,
+    ].join("\n");
+    await navigator.clipboard.writeText(msg);
+    toast.success("단어 QR 미제출자 안내 문구를 복사했습니다.");
+  };
 
   const kpi = useMemo(() => {
     const count = filteredSubmissions.length;
@@ -630,8 +758,28 @@ export function VocabCheckAdminClient() {
 
             <div className="flex items-center gap-4 text-[12px] tabular-nums flex-wrap">
               <span>
-                제출 <strong className="text-[15px] font-black ml-1">{kpi.count}명</strong>
+                제출{" "}
+                <strong className="text-[15px] font-black ml-1">
+                  {rosterStatus.totalExpected > 0
+                    ? `${rosterStatus.submittedRosterCount} / ${rosterStatus.totalExpected}명`
+                    : `${kpi.count}명`}
+                </strong>
               </span>
+              {rosterStatus.totalExpected > 0 && (
+                <>
+                  <span className="text-[#D4D4D8]">|</span>
+                  {rosterStatus.missingStudents.length > 0 ? (
+                    <span className="text-[#DC2626] font-bold">
+                      미제출{" "}
+                      <strong className="text-[15px] font-black ml-1">
+                        {rosterStatus.missingStudents.length}명
+                      </strong>
+                    </span>
+                  ) : (
+                    <span className="text-[#166534] font-black">전원 제출 완료!</span>
+                  )}
+                </>
+              )}
               <span className="text-[#D4D4D8]">|</span>
               <span>
                 평균 <strong className="text-[15px] font-black ml-1">{kpi.avgScore}점</strong>
@@ -646,6 +794,68 @@ export function VocabCheckAdminClient() {
               </span>
             </div>
           </div>
+
+          {/* Vocab QR Non-Submitters Card */}
+          {rosterStatus.totalExpected > 0 && (
+            rosterStatus.missingStudents.length > 0 ? (
+              <div className="p-4 bg-[#FCF2F1] border border-[#FECACA] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
+                    <h3 className="text-[14px] font-black text-[#991B1B]">
+                      단어 오답 QR 미제출자 ({rosterStatus.missingStudents.length}명 / 대상{" "}
+                      {rosterStatus.totalExpected}명)
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyMissingReminder}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#991B1B] text-white text-[11.5px] font-bold hover:opacity-90 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    미제출자 안내 복사
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {rosterStatus.missingStudents.map((stu) => (
+                    <span
+                      key={stu.id}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#FECACA] text-[#991B1B] text-[12px] font-bold"
+                    >
+                      {rosterStatus.showClassBadge && (
+                        <span className="text-[10.5px] font-black text-[#DC2626] bg-[#FCF2F1] px-1">
+                          {stu.className}
+                        </span>
+                      )}
+                      {stu.name}
+                    </span>
+                  ))}
+                </div>
+
+                {rosterStatus.preEnrollmentExcluded.length > 0 && (
+                  <p className="text-[11px] text-[#7F1D1D]/80">
+                    첫 등원 전 자동 제외 ({rosterStatus.preEnrollmentExcluded.length}명):{" "}
+                    {rosterStatus.preEnrollmentExcluded
+                      .map((p) => `${p.name}(${p.firstDayLabel})`)
+                      .join(", ")}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="px-4 py-3 bg-[#EDF5F1] border border-[#86EFAC] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[#166534] text-[13px] font-black">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  대상 학생 {rosterStatus.totalExpected}명 전원 단어 QR 제출 완료!
+                </div>
+                {rosterStatus.preEnrollmentExcluded.length > 0 && (
+                  <span className="text-[11px] text-[#166534]/80 font-semibold">
+                    첫 등원 전 제외: {rosterStatus.preEnrollmentExcluded.map((p) => p.name).join(", ")}
+                  </span>
+                )}
+              </div>
+            )
+          )}
 
           {/* Section 1: Top Missed Word Numbers */}
           <section className="space-y-3">

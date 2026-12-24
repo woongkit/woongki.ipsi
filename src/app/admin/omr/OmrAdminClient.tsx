@@ -4,6 +4,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import QRCode from "qrcode";
 import toast from "react-hot-toast";
 import {
+  AlertCircle,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -16,6 +18,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { getLocalTodayIso, normalizeClassName } from "@/lib/classes";
 import {
   CIRCLED_NUMS,
   OMR_CLASS_OPTIONS,
@@ -23,6 +26,15 @@ import {
   type OmrClassId,
   type OmrSubmissionRow,
 } from "@/lib/omr-sets";
+import { getStudentDateStatus, type OnboardingState } from "@/lib/wk-ops";
+
+interface RosterStudent {
+  id: string;
+  name: string;
+  class_name: string | null;
+  onboarding?: OnboardingState | null;
+  memo?: string | null;
+}
 
 const CLASS_FILTERS: Array<"전체" | OmrClassId> = ["전체", ...OMR_CLASS_OPTIONS];
 
@@ -50,6 +62,7 @@ interface QuestionStat {
 export function OmrAdminClient() {
   const [selectedExamKey, setSelectedExamKey] = useState<string>(OMR_EXAM_SETS[0].key);
   const [submissions, setSubmissions] = useState<OmrSubmissionRow[]>([]);
+  const [rosterStudents, setRosterStudents] = useState<RosterStudent[]>([]);
   const [loading, setLoading] = useState(true);
   const [classFilter, setClassFilter] = useState<"전체" | OmrClassId>("전체");
   const [dayFilter, setDayFilter] = useState<string>("전체");
@@ -73,6 +86,19 @@ export function OmrAdminClient() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
+      const sp = new URLSearchParams(window.location.search);
+      const examParam = sp.get("exam");
+      const dayParam = sp.get("day");
+      const classParam = sp.get("class");
+      if (examParam && OMR_EXAM_SETS.some((s) => s.key === examParam)) {
+        setSelectedExamKey(examParam);
+      }
+      if (dayParam) {
+        setDayFilter(dayParam);
+      }
+      if (classParam && OMR_CLASS_OPTIONS.includes(classParam as OmrClassId)) {
+        setClassFilter(classParam as OmrClassId);
+      }
     }
   }, []);
 
@@ -105,6 +131,9 @@ export function OmrAdminClient() {
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error || "불러오기 실패");
         setSubmissions((data.submissions as OmrSubmissionRow[]) || []);
+        if (Array.isArray(data.students)) {
+          setRosterStudents(data.students as RosterStudent[]);
+        }
       } catch (err: unknown) {
         if (!silent) {
           toast.error(err instanceof Error ? err.message : "조회 중 오류가 발생했습니다.");
@@ -299,6 +328,94 @@ export function OmrAdminClient() {
       maxScore,
     };
   }, [scopedSubmissions, targetQuestions]);
+
+  // Compute enrolled expected roster vs missing non-submitters
+  const rosterStatus = useMemo(() => {
+    const todayIso = getLocalTodayIso();
+    const targetClasses = new Set<string>(
+      classFilter !== "전체" ? [classFilter] : activeExam.targetClasses
+    );
+
+    const activeRoster: Array<{ id: string; name: string; className: string }> = [];
+    const preEnrollmentExcluded: Array<{
+      id: string;
+      name: string;
+      className: string;
+      firstDayLabel: string;
+    }> = [];
+
+    for (const stu of rosterStudents) {
+      const cls = normalizeClassName(stu.class_name);
+      if (!targetClasses.has(cls)) continue;
+      const dateStatus = getStudentDateStatus(stu, todayIso);
+      if (dateStatus.status === "before_start") {
+        preEnrollmentExcluded.push({
+          id: stu.id,
+          name: stu.name,
+          className: cls,
+          firstDayLabel: dateStatus.firstDayLabel,
+        });
+      } else {
+        activeRoster.push({ id: stu.id, name: stu.name, className: cls });
+      }
+    }
+
+    const subKeySet = new Set(
+      scopedSubmissions.map(
+        (s) => `${normalizeClassName(s.raw.class_name)}::${s.raw.student_name.trim()}`
+      )
+    );
+    const subNameSet = new Set(
+      scopedSubmissions.map((s) => s.raw.student_name.trim())
+    );
+
+    const missingStudents: Array<{ id: string; name: string; className: string }> = [];
+    let submittedRosterCount = 0;
+
+    for (const stu of activeRoster) {
+      const stuName = stu.name.trim();
+      const hasDup =
+        activeRoster.filter((o) => o.name.trim() === stuName).length > 1;
+      const submitted =
+        subKeySet.has(`${stu.className}::${stuName}`) ||
+        (!hasDup && subNameSet.has(stuName));
+      if (submitted) {
+        submittedRosterCount += 1;
+      } else {
+        missingStudents.push(stu);
+      }
+    }
+
+    return {
+      totalExpected: activeRoster.length,
+      submittedRosterCount,
+      missingStudents,
+      preEnrollmentExcluded,
+    };
+  }, [rosterStudents, classFilter, activeExam.targetClasses, scopedSubmissions]);
+
+  const handleCopyMissingReminder = async () => {
+    if (rosterStatus.missingStudents.length === 0) return;
+    const scopeText =
+      activeExam.supportsDayFilter && dayFilter !== "전체" ? ` (${dayFilter})` : "";
+    const classPrefix = classFilter !== "전체" ? `[${classFilter}] ` : "";
+    const names = rosterStatus.missingStudents
+      .map((s) =>
+        classFilter === "전체" && activeExam.targetClasses.length > 1
+          ? `${s.name}(${s.className})`
+          : s.name
+      )
+      .join(", ");
+    const msg = [
+      `${classPrefix}${activeExam.shortTitle}${scopeText} OMR 미제출 안내 (${rosterStatus.missingStudents.length}명)`,
+      `미제출: ${names}`,
+      ``,
+      `수업 전까지 아래 링크에서 답안을 제출해 주세요!`,
+      `▶ ${omrUrl}`,
+    ].join("\n");
+    await navigator.clipboard.writeText(msg);
+    toast.success("미제출자 안내 문구를 복사했습니다.");
+  };
 
   const handleCopyUrl = async () => {
     await navigator.clipboard.writeText(omrUrl);
@@ -506,8 +623,28 @@ export function OmrAdminClient() {
           {/* KPI Strip */}
           <div className="flex items-center gap-4 text-[12px] tabular-nums flex-wrap">
             <span>
-              제출 <strong className="text-[15px] font-black ml-1">{kpi.count}명</strong>
+              제출{" "}
+              <strong className="text-[15px] font-black ml-1">
+                {rosterStatus.totalExpected > 0
+                  ? `${rosterStatus.submittedRosterCount} / ${rosterStatus.totalExpected}명`
+                  : `${kpi.count}명`}
+              </strong>
             </span>
+            {rosterStatus.totalExpected > 0 && (
+              <>
+                <span className="text-[#D4D4D8]">|</span>
+                {rosterStatus.missingStudents.length > 0 ? (
+                  <span className="text-[#DC2626] font-bold">
+                    미제출{" "}
+                    <strong className="text-[15px] font-black ml-1">
+                      {rosterStatus.missingStudents.length}명
+                    </strong>
+                  </span>
+                ) : (
+                  <span className="text-[#166534] font-black">전원 제출 완료!</span>
+                )}
+              </>
+            )}
             <span className="text-[#D4D4D8]">|</span>
             <span>
               평균 정답률 <strong className="text-[15px] font-black ml-1">{kpi.avgPct}%</strong>
@@ -569,6 +706,73 @@ export function OmrAdminClient() {
           </div>
         )}
       </div>
+
+      {/* ================= NON-SUBMITTERS TRACKER CARD ================= */}
+      {rosterStatus.totalExpected > 0 && (
+        rosterStatus.missingStudents.length > 0 ? (
+          <div className="p-4 bg-[#FCF2F1] border border-[#FECACA] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
+                <h3 className="text-[14px] font-black text-[#991B1B]">
+                  과제 OMR 미제출자 ({rosterStatus.missingStudents.length}명 / 대상{" "}
+                  {rosterStatus.totalExpected}명)
+                </h3>
+                {activeExam.supportsDayFilter && dayFilter === "전체" && (
+                  <span className="text-[11px] font-bold text-[#B91C1C] bg-white/80 px-2 py-0.5 border border-[#FECACA]">
+                    ※ 특정 DAY 미제출자만 보려면 위 DAY 필터를 선택하세요
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyMissingReminder}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#991B1B] text-white text-[11.5px] font-bold hover:opacity-90 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                미제출자 안내 문구 복사
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {rosterStatus.missingStudents.map((stu) => (
+                <span
+                  key={stu.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#FECACA] text-[#991B1B] text-[12px] font-bold"
+                >
+                  {classFilter === "전체" && activeExam.targetClasses.length > 1 && (
+                    <span className="text-[10.5px] font-black text-[#DC2626] bg-[#FCF2F1] px-1">
+                      {stu.className}
+                    </span>
+                  )}
+                  {stu.name}
+                </span>
+              ))}
+            </div>
+
+            {rosterStatus.preEnrollmentExcluded.length > 0 && (
+              <p className="text-[11px] text-[#7F1D1D]/80">
+                첫 등원 전 자동 제외 ({rosterStatus.preEnrollmentExcluded.length}명):{" "}
+                {rosterStatus.preEnrollmentExcluded
+                  .map((p) => `${p.name}(${p.firstDayLabel})`)
+                  .join(", ")}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="px-4 py-3 bg-[#EDF5F1] border border-[#86EFAC] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[#166534] text-[13px] font-black">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              대상 학생 {rosterStatus.totalExpected}명 전원 OMR 제출 완료!
+            </div>
+            {rosterStatus.preEnrollmentExcluded.length > 0 && (
+              <span className="text-[11px] text-[#166534]/80 font-semibold">
+                첫 등원 전 제외: {rosterStatus.preEnrollmentExcluded.map((p) => p.name).join(", ")}
+              </span>
+            )}
+          </div>
+        )
+      )}
 
       {/* ================= SECTION 1: QUESTION WRONG-RATE TOP ================= */}
       <section className="space-y-3">

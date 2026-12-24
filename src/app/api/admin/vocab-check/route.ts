@@ -64,11 +64,18 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const { data: sessions, error: sessErr } = await db
-      .from("vocab_check_sessions")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(50);
+    const [{ data: sessions, error: sessErr }, { data: students }] = await Promise.all([
+      db
+        .from("vocab_check_sessions")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(50),
+      db
+        .from("students")
+        .select("id, name, class_name, onboarding, memo")
+        .order("class_name", { ascending: true })
+        .order("name", { ascending: true }),
+    ]);
 
     if (sessErr) {
       return NextResponse.json({ error: sessErr.message }, { status: 500 });
@@ -95,6 +102,7 @@ export async function GET(request: NextRequest) {
       sessions: sessions || [],
       selectedSessionId: activeId,
       submissions,
+      students: students || [],
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "조회 중 오류가 발생했습니다.";

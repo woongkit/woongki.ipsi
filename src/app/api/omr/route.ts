@@ -43,12 +43,22 @@ export async function GET(request: NextRequest) {
       query = query.eq("exam_key", examKey);
     }
 
-    const { data, error } = await query;
+    const [{ data, error }, { data: students }] = await Promise.all([
+      query,
+      db
+        .from("students")
+        .select("id, name, class_name, onboarding, memo")
+        .order("class_name", { ascending: true })
+        .order("name", { ascending: true }),
+    ]);
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ submissions: data || [] });
+    return NextResponse.json({
+      submissions: data || [],
+      students: students || [],
+    });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "조회 중 오류가 발생했습니다.";
     return NextResponse.json({ error: message }, { status: 500 });

@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  Copy,
   FileText,
   Filter,
   ListChecks,
@@ -18,6 +19,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  RefreshCw,
   Save,
   Sparkles,
   Users,
@@ -65,6 +67,41 @@ interface QrVocabSub {
   score: number;
   wrong_count: number;
   total_questions: number;
+}
+
+interface MissingHomeworkOmrItem {
+  id: string;
+  className: string;
+  examKey: string;
+  examTitle: string;
+  bookTitle: string;
+  scopeLabel: string;
+  dueLabel: string;
+  noticeTitle: string;
+  totalCount: number;
+  submittedCount: number;
+  missingCount: number;
+  missingStudents: Array<{ id: string; name: string; className: string }>;
+  preEnrollmentCount: number;
+  adminHref: string;
+  studentOmrHref: string;
+}
+
+interface MissingVocabQrItem {
+  sessionId: string;
+  title: string;
+  className: string;
+  testDate: string;
+  isActive: boolean;
+  totalQuestions: number;
+  passScore: number;
+  totalCount: number;
+  submittedCount: number;
+  missingCount: number;
+  missingStudents: Array<{ id: string; name: string; className: string }>;
+  preEnrollmentCount: number;
+  adminHref: string;
+  studentQrHref: string;
 }
 
 interface RowDraft {
@@ -173,6 +210,13 @@ export default function AdminTodayBoardPage() {
   const [quickTaskText, setQuickTaskText] = useState("");
   const [addingTask, setAddingTask] = useState(false);
 
+  // Collapsible Missing OMR & Vocab QR strip
+  const [missingOpen, setMissingOpen] = useState(true);
+  const [missingShowAllClasses, setMissingShowAllClasses] = useState(false);
+  const [missingHomeworkOmr, setMissingHomeworkOmr] = useState<MissingHomeworkOmrItem[]>([]);
+  const [missingVocabQr, setMissingVocabQr] = useState<MissingVocabQrItem[]>([]);
+  const [loadingMissing, setLoadingMissing] = useState(false);
+
   // Quick memo presets
   const [openPreset, setOpenPreset] = useState<{
     studentId: string;
@@ -233,13 +277,33 @@ export default function AdminTodayBoardPage() {
     };
   }, []);
 
+  async function refreshMissingSummary(targetDate = recordDate) {
+    setLoadingMissing(true);
+    try {
+      const res = await fetch(`/api/admin/missing-submissions?date=${targetDate}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const mj = await res.json();
+        setMissingHomeworkOmr((mj.homeworkOmr as MissingHomeworkOmrItem[]) || []);
+        setMissingVocabQr((mj.vocabQr as MissingVocabQrItem[]) || []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingMissing(false);
+    }
+  }
+
   useEffect(() => {
     let mounted = true;
     async function loadForDate() {
+      setLoadingMissing(true);
       try {
-        const [taRes, qrRes] = await Promise.all([
+        const [taRes, qrRes, missRes] = await Promise.all([
           fetch(`/api/admin/ta-tasks?date=${recordDate}`, { cache: "no-store" }),
           fetch(`/api/admin/vocab-check?date=${recordDate}`, { cache: "no-store" }),
+          fetch(`/api/admin/missing-submissions?date=${recordDate}`, { cache: "no-store" }),
         ]);
         if (!mounted) return;
         if (taRes.ok) {
@@ -252,8 +316,15 @@ export default function AdminTodayBoardPage() {
           const qj = await qrRes.json();
           setQrSubs((qj.submissions as QrVocabSub[]) || []);
         }
+        if (missRes.ok) {
+          const mj = await missRes.json();
+          setMissingHomeworkOmr((mj.homeworkOmr as MissingHomeworkOmrItem[]) || []);
+          setMissingVocabQr((mj.vocabQr as MissingVocabQrItem[]) || []);
+        }
       } catch {
         // ignore
+      } finally {
+        if (mounted) setLoadingMissing(false);
       }
     }
     loadForDate();
@@ -757,6 +828,71 @@ export default function AdminTodayBoardPage() {
 
   const doneTaskCount = todayTasks.filter((t) => t.is_done).length;
 
+  const visibleMissingOmr = useMemo(() => {
+    if (missingShowAllClasses || selectedClass === "all") return missingHomeworkOmr;
+    if (selectedClass === "today") {
+      if (dayInfo.classIds.length === 0) return missingHomeworkOmr;
+      const filtered = missingHomeworkOmr.filter((item) =>
+        dayInfo.classIds.includes(item.className as (typeof dayInfo.classIds)[number])
+      );
+      return filtered.length > 0 ? filtered : missingHomeworkOmr;
+    }
+    return missingHomeworkOmr.filter((item) => item.className === selectedClass);
+  }, [missingHomeworkOmr, missingShowAllClasses, selectedClass, dayInfo.classIds]);
+
+  const visibleMissingVocab = useMemo(() => {
+    if (missingShowAllClasses || selectedClass === "all") return missingVocabQr;
+    if (selectedClass === "today") {
+      if (dayInfo.classIds.length === 0) return missingVocabQr;
+      return missingVocabQr.filter(
+        (item) =>
+          item.className === "전체" ||
+          dayInfo.classIds.includes(item.className as (typeof dayInfo.classIds)[number])
+      );
+    }
+    return missingVocabQr.filter(
+      (item) => item.className === "전체" || item.className === selectedClass
+    );
+  }, [missingVocabQr, missingShowAllClasses, selectedClass, dayInfo.classIds]);
+
+  const totalMissingOmrCount = useMemo(
+    () => visibleMissingOmr.reduce((acc, item) => acc + item.missingCount, 0),
+    [visibleMissingOmr]
+  );
+  const totalMissingVocabCount = useMemo(
+    () => visibleMissingVocab.reduce((acc, item) => acc + item.missingCount, 0),
+    [visibleMissingVocab]
+  );
+
+  async function handleCopyMissingHomework(item: MissingHomeworkOmrItem) {
+    if (item.missingStudents.length === 0) return;
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://woongki-ipsi.vercel.app";
+    const scopePart = item.scopeLabel && item.scopeLabel !== "전체" ? ` (${item.scopeLabel})` : "";
+    const msg = [
+      `[${item.className}] ${item.examTitle}${scopePart} 과제 OMR 미제출자 (${item.missingCount}명)`,
+      `미제출: ${item.missingStudents.map((s) => s.name).join(", ")}`,
+      ``,
+      `수업 전까지 아래 링크로 OMR 답안을 제출해 주세요!`,
+      `▶ ${origin}${item.studentOmrHref}`,
+    ].join("\n");
+    await navigator.clipboard.writeText(msg);
+    toast.success(`[${item.className}] 과제 OMR 미제출 안내를 복사했습니다.`);
+  }
+
+  async function handleCopyMissingVocab(item: MissingVocabQrItem) {
+    if (item.missingStudents.length === 0) return;
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://woongki-ipsi.vercel.app";
+    const msg = [
+      `[${item.className}] ${item.title} 단어 오답 QR 미제출자 (${item.missingCount}명)`,
+      `미제출: ${item.missingStudents.map((s) => (item.className === "전체" ? `${s.name}(${s.className})` : s.name)).join(", ")}`,
+      ``,
+      `채점 후 틀린 번호를 아래 링크에 입력해 주세요!`,
+      `▶ ${origin}${item.studentQrHref}`,
+    ].join("\n");
+    await navigator.clipboard.writeText(msg);
+    toast.success(`단어 QR 미제출 안내를 복사했습니다.`);
+  }
+
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 space-y-5">
       {/* ── Top Date / Class Selector & Progress Header ── */}
@@ -994,6 +1130,280 @@ export default function AdminTodayBoardPage() {
               그래도 현재 입력분 먼저 저장하기
             </button>
           </div>
+        </section>
+      )}
+
+      {/* ── Missing Homework OMR & Vocab QR Overview ── */}
+      {(missingHomeworkOmr.length > 0 || missingVocabQr.length > 0) && (
+        <section className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 bg-[#FAFAFB] border-b border-[#F1F1F4]">
+            <button
+              type="button"
+              onClick={() => setMissingOpen((o) => !o)}
+              className="flex items-center gap-2 flex-wrap text-[13px] font-black text-[#111113] cursor-pointer"
+            >
+              <AlertTriangle
+                className={`w-4 h-4 ${
+                  totalMissingOmrCount + totalMissingVocabCount > 0
+                    ? "text-rose-600"
+                    : "text-emerald-600"
+                }`}
+              />
+              <span>과제 OMR · 단어 QR 미제출 현황</span>
+              {visibleMissingOmr.length > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-black ${
+                    totalMissingOmrCount > 0
+                      ? "bg-rose-100 text-rose-700"
+                      : "bg-emerald-100 text-emerald-700"
+                  }`}
+                >
+                  과제 OMR {totalMissingOmrCount > 0 ? `미제출 ${totalMissingOmrCount}명` : "전원 완료"}
+                </span>
+              )}
+              {visibleMissingVocab.length > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-black ${
+                    totalMissingVocabCount > 0
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-emerald-100 text-emerald-700"
+                  }`}
+                >
+                  단어 QR {totalMissingVocabCount > 0 ? `미제출 ${totalMissingVocabCount}명` : "전원 완료"}
+                </span>
+              )}
+              {missingOpen ? (
+                <ChevronUp className="w-4 h-4 text-[#71717A]" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#71717A]" />
+              )}
+            </button>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {selectedClass !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setMissingShowAllClasses((v) => !v)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                    missingShowAllClasses
+                      ? "bg-[#111113] text-white border-[#111113]"
+                      : "bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#111113]"
+                  }`}
+                >
+                  {missingShowAllClasses ? "전체 반 보는 중" : "전체 반 보기"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => refreshMissingSummary()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#111113] text-[11px] font-bold text-[#52525B] cursor-pointer"
+                title="미제출 현황 새로고침"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingMissing ? "animate-spin" : ""}`} />
+                새로고침
+              </button>
+              <Link
+                href="/admin/omr"
+                className="text-[11.5px] font-bold text-[#52525B] hover:text-[#111113]"
+              >
+                OMR 관리 →
+              </Link>
+              <Link
+                href="/admin/vocab-check"
+                className="text-[11.5px] font-bold text-[#52525B] hover:text-[#111113]"
+              >
+                단어 QR →
+              </Link>
+            </div>
+          </div>
+
+          {missingOpen && (
+            <div className="p-4 sm:px-5 space-y-4">
+              {/* Homework OMR rows */}
+              {visibleMissingOmr.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11.5px] font-black text-[#52525B]">
+                      현재 공지 기준 과제 OMR 제출 현황
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {visibleMissingOmr.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border p-3.5 space-y-2.5 ${
+                          item.missingCount > 0
+                            ? "bg-rose-50/40 border-rose-200"
+                            : "bg-emerald-50/40 border-emerald-200"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-md bg-[#111113] text-white text-[10.5px] font-black">
+                                {item.className}
+                              </span>
+                              <span className="text-[13px] font-black text-[#111113] truncate">
+                                {item.examTitle}
+                              </span>
+                              {item.scopeLabel && item.scopeLabel !== "전체" && (
+                                <span className="px-1.5 py-0.5 rounded bg-white border border-[#E4E4E7] text-[10.5px] font-bold text-[#3F3F46]">
+                                  {item.scopeLabel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#71717A] mt-0.5 tabular-nums">
+                              제출 <strong className="text-[#111113]">{item.submittedCount}/{item.totalCount}명</strong>
+                              {item.missingCount > 0 ? (
+                                <span className="text-rose-600 font-black ml-1.5">
+                                  · 미제출 {item.missingCount}명
+                                </span>
+                              ) : (
+                                <span className="text-emerald-700 font-black ml-1.5">
+                                  · 전원 제출 완료
+                                </span>
+                              )}
+                              {item.preEnrollmentCount > 0 && (
+                                <span className="ml-1.5 text-[#A1A1AA]">
+                                  (등원 전 {item.preEnrollmentCount}명 제외)
+                                </span>
+                              )}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {item.missingCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyMissingHomework(item)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-rose-300 hover:border-rose-600 text-rose-800 text-[11px] font-bold cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" />
+                                복사
+                              </button>
+                            )}
+                            <Link
+                              href={item.adminHref}
+                              className="px-2 py-1 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#111113] text-[11px] font-bold text-[#111113]"
+                            >
+                              상세
+                            </Link>
+                          </div>
+                        </div>
+
+                        {item.missingStudents.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {item.missingStudents.map((stu) => (
+                              <span
+                                key={stu.id}
+                                className="px-2 py-0.5 rounded-md bg-white border border-rose-200 text-rose-800 text-[11.5px] font-bold"
+                              >
+                                {stu.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Vocab QR rows */}
+              {visibleMissingVocab.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[11.5px] font-black text-[#52525B]">
+                    활성 · 오늘 단어 오답 QR 제출 현황
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {visibleMissingVocab.map((item) => (
+                      <div
+                        key={item.sessionId}
+                        className={`rounded-xl border p-3.5 space-y-2.5 ${
+                          item.missingCount > 0
+                            ? "bg-amber-50/40 border-amber-200"
+                            : "bg-emerald-50/40 border-emerald-200"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-md bg-[#111113] text-white text-[10.5px] font-black">
+                                {item.className}
+                              </span>
+                              <span className="text-[13px] font-black text-[#111113] truncate">
+                                {item.title}
+                              </span>
+                              <span className="text-[10.5px] font-bold text-[#71717A] tabular-nums">
+                                ({item.testDate})
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#71717A] mt-0.5 tabular-nums">
+                              제출 <strong className="text-[#111113]">{item.submittedCount}/{item.totalCount}명</strong>
+                              {item.missingCount > 0 ? (
+                                <span className="text-amber-800 font-black ml-1.5">
+                                  · 미제출 {item.missingCount}명
+                                </span>
+                              ) : (
+                                <span className="text-emerald-700 font-black ml-1.5">
+                                  · 전원 제출 완료
+                                </span>
+                              )}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {item.missingCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyMissingVocab(item)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-amber-300 hover:border-amber-600 text-amber-900 text-[11px] font-bold cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" />
+                                복사
+                              </button>
+                            )}
+                            <Link
+                              href={item.adminHref}
+                              className="px-2 py-1 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#111113] text-[11px] font-bold text-[#111113]"
+                            >
+                              상세
+                            </Link>
+                          </div>
+                        </div>
+
+                        {item.missingStudents.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {item.missingStudents.map((stu) => (
+                              <span
+                                key={stu.id}
+                                className="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-900 text-[11.5px] font-bold"
+                              >
+                                {item.className === "전체" ? `${stu.name}(${stu.className})` : stu.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {visibleMissingOmr.length === 0 && visibleMissingVocab.length === 0 && (
+                <p className="text-[12px] text-[#71717A]">
+                  선택한 반에 현재 집계 중인 과제 OMR 또는 활성 단어 QR이 없습니다.{" "}
+                  <button
+                    type="button"
+                    onClick={() => setMissingShowAllClasses(true)}
+                    className="underline font-bold text-[#111113] cursor-pointer"
+                  >
+                    전체 반 현황 보기
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
         </section>
       )}
 
