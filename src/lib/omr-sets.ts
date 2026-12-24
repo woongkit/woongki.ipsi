@@ -1194,6 +1194,27 @@ export const OMR_EXAM_SETS: OmrExamSet[] = [
       { num: 10, answer: 5, points: 10, type: "빈칸 추론", source: "고2 내신 실전 변형", rationale: "인출 시의 어려움은 실패가 아니라 장기 학습을 만드는 핵심 과정" },
     ],
   },
+  {
+    key: "simhak1-w2-weekly",
+    shortTitle: "심학1 2주차 주간테스트",
+    title: "[심학1] 윈터 2주차 주간테스트 (10문항)",
+    subtitle: "어법끝 UNIT 01 (Pt 01–04) · ANTIFREEZE! DAY 02 내신 변형 · 100점 만점",
+    targetClasses: ["심학1", "교하1"],
+    defaultClass: "심학1",
+    supportsDayFilter: false,
+    questions: [
+      { num: 1, answer: 3, points: 10, type: "어법 선택", source: "어법끝 UNIT 01 Pt 01–03", rationale: "(A) 주어 The sudden rise(단수) → has / (B) 선행사 teachers(복수) → explain / (C) 장소 부사구 도치 복수 주어 → sit" },
+      { num: 2, answer: 4, points: 10, type: "밑줄 어법", source: "어법끝 UNIT 01 Pt 03–04", rationale: "④ nearly half of the water(불가산 단수) → are를 is로 수정" },
+      { num: 3, answer: 2, points: 10, type: "옳은 문장 묶음", source: "어법끝 UNIT 01 종합", rationale: "(a), (c), (e)가 옳음. (b) were written / (d) have been" },
+      { num: 4, answer: 5, points: 10, type: "어색한 문장", source: "어법끝 UNIT 01 Pt 04", rationale: "⑤ Each of + 복수명사 주어는 단수 취급 → requires" },
+      { num: 5, answer: 1, points: 10, type: "부분표현·동명사", source: "어법끝 UNIT 01 Pt 04", rationale: "(A) 70% of the information(불가산 단수) → is / (B) 동명사 주어 reviewing ~ → helps" },
+      { num: 6, answer: 2, points: 10, type: "문맥 어휘", source: "ANTIFREEZE! DAY 02 10번 변형", rationale: "important(중요한) - encouragement(격려) - guided(이끌리는)" },
+      { num: 7, answer: 4, points: 10, type: "내용 불일치", source: "ANTIFREEZE! DAY 02 10번 변형", rationale: "④ 부모가 지도하지 않으면 미디어·또래 등 외부 가치관에 이끌림" },
+      { num: 8, answer: 3, points: 10, type: "부적절 어휘", source: "ANTIFREEZE! DAY 02 11번 변형", rationale: "③ 경험의 폭(breadth)이 창의성의 열쇠 → narrowness를 breadth로 수정" },
+      { num: 9, answer: 1, points: 10, type: "요약문 완성", source: "ANTIFREEZE! DAY 02 11번 변형", rationale: "폭넓은(broad) 경험이 필수이며 좁은 주제는 상상력을 제한(restricts)함" },
+      { num: 10, answer: 5, points: 10, type: "빈칸 추론", source: "ANTIFREEZE! DAY 02 12번 변형", rationale: "습관으로 만들고 싶은 행동의 편리성(how convenient an activity is ~)에 주목해야 함" },
+    ],
+  },
 ];
 
 export function getOmrExamSet(key?: string | null): OmrExamSet | undefined {
