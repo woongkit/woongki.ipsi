@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
   const lessonDate = (formData.get("lesson_date") as string)?.trim() || "";
   const title = (formData.get("title") as string)?.trim() || "";
   const homeworkContent = (formData.get("homework_content") as string)?.trim() || "";
+  const followupSummary = (formData.get("followup_summary") as string)?.trim() || "";
   const omrLabel = (formData.get("omr_label") as string)?.trim() || "";
   const omrUrl = (formData.get("omr_url") as string)?.trim() || "";
   const youtubeUrl = (formData.get("youtube_url") as string)?.trim() || "";
@@ -152,6 +153,9 @@ export async function POST(req: NextRequest) {
   if (homeworkContent) {
     sections.push(homeworkContent);
   }
+  if (followupSummary) {
+    sections.push(followupSummary);
+  }
   if (omrUrl) {
     sections.push(
       `[실시간 OMR / 온라인 제출]\n${omrLabel ? `• ${omrLabel}\n` : ""}${omrUrl}`
@@ -193,6 +197,9 @@ export async function POST(req: NextRequest) {
   ];
   if (homeworkContent) {
     kakaoLines.push(homeworkContent, "");
+  }
+  if (followupSummary) {
+    kakaoLines.push(followupSummary, "");
   }
   if (omrUrl) {
     kakaoLines.push(`▶ ${omrLabel || "실시간 OMR 제출"}: ${omrUrl}`);

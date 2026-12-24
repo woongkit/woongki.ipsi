@@ -249,6 +249,154 @@ export function getStudentDateStatus(
   return { status: "active", firstDayIso, firstDayLabel };
 }
 
+export interface ClassFollowupNoticeItem {
+  studentId: string;
+  name: string;
+  detail: string;
+}
+
+export interface ClassFollowupNoticeSummary {
+  recordDate: string | null;
+  retest: ClassFollowupNoticeItem[];
+  clinicMakeup: ClassFollowupNoticeItem[];
+  vocabSkipped: ClassFollowupNoticeItem[];
+  absent: ClassFollowupNoticeItem[];
+  totalCount: number;
+  formattedText: string;
+}
+
+/**
+ * Build a privacy-safe (no raw scores) summary of retest / clinic makeup / absent students
+ * for embedding into class homework notices and KakaoTalk announcements.
+ */
+export function buildClassNoticeFollowupSummary(params: {
+  className: string;
+  records: DailyRecord[];
+  studentNameById: Record<string, string>;
+  targetDate?: string | null;
+}): ClassFollowupNoticeSummary {
+  const { className, records, studentNameById, targetDate } = params;
+  const normCls = normalizeClassName(className);
+  const classRecs = records.filter(
+    (r) =>
+      normalizeClassName(r.class_name) === normCls &&
+      r.record_date >= CLINIC_FEEDBACK_START_DATE
+  );
+
+  // Determine the exact date to summarize: exact targetDate if records exist on it,
+  // otherwise the latest record_date on or before targetDate (or overall latest for this class).
+  let chosenDate: string | null = null;
+  if (targetDate && classRecs.some((r) => r.record_date === targetDate)) {
+    chosenDate = targetDate;
+  } else if (targetDate) {
+    const onOrBefore = classRecs
+      .filter((r) => r.record_date <= targetDate)
+      .map((r) => r.record_date)
+      .sort()
+      .reverse();
+    chosenDate = onOrBefore[0] || null;
+  }
+  if (!chosenDate && classRecs.length > 0) {
+    chosenDate = [...classRecs].map((r) => r.record_date).sort().reverse()[0] || null;
+  }
+
+  const dayRecs = chosenDate
+    ? classRecs.filter((r) => r.record_date === chosenDate)
+    : [];
+
+  const retest: ClassFollowupNoticeItem[] = [];
+  const clinicMakeup: ClassFollowupNoticeItem[] = [];
+  const vocabSkipped: ClassFollowupNoticeItem[] = [];
+  const absent: ClassFollowupNoticeItem[] = [];
+
+  for (const r of dayRecs) {
+    const name = studentNameById[r.student_id];
+    if (!name) continue;
+
+    if (r.attendance === "absent") {
+      absent.push({
+        studentId: r.student_id,
+        name,
+        detail: "결석 보강(복습 영상 시청)",
+      });
+      continue;
+    }
+
+    if (isVocabNotTaken(r)) {
+      vocabSkipped.push({
+        studentId: r.student_id,
+        name,
+        detail: "다음 수업 누적 응시",
+      });
+    } else if (r.retest_required && !r.retest_completed) {
+      const dt = formatKoreanShortDate(r.retest_date);
+      retest.push({
+        studentId: r.student_id,
+        name,
+        detail: dt ? `${dt} 재시험` : "재시험 대상",
+      });
+    }
+
+    if (
+      (r.clinic_grade === "incomplete" || r.clinic_grade === "C") &&
+      !r.weekend_completed
+    ) {
+      const plan = detectClinicFollowup(r.memo, r.makeup_date);
+      const label = formatClinicFollowupLabel(plan, r.makeup_date);
+      clinicMakeup.push({
+        studentId: r.student_id,
+        name,
+        detail: label || "클리닉 보완 필요",
+      });
+    }
+  }
+
+  const byName = (a: ClassFollowupNoticeItem, b: ClassFollowupNoticeItem) =>
+    a.name.localeCompare(b.name, "ko");
+  retest.sort(byName);
+  clinicMakeup.sort(byName);
+  vocabSkipped.sort(byName);
+  absent.sort(byName);
+
+  const lines: string[] = [];
+  if (retest.length > 0) {
+    lines.push(
+      `• 단어 재시험: ${retest
+        .map((x) => (x.detail && x.detail !== "재시험 대상" ? `${x.name}(${x.detail})` : x.name))
+        .join(", ")}`
+    );
+  }
+  if (clinicMakeup.length > 0) {
+    lines.push(
+      `• 클리닉 보완: ${clinicMakeup.map((x) => `${x.name}(${x.detail})`).join(", ")}`
+    );
+  }
+  if (vocabSkipped.length > 0) {
+    lines.push(
+      `• 단어 미응시(누적 응시): ${vocabSkipped.map((x) => x.name).join(", ")}`
+    );
+  }
+  if (absent.length > 0) {
+    lines.push(`• 결석 보강(복습 영상 필수): ${absent.map((x) => x.name).join(", ")}`);
+  }
+
+  const dateHeader = chosenDate ? ` (${formatKoreanShortDate(chosenDate)} 기준)` : "";
+  const formattedText =
+    lines.length > 0
+      ? `[단어 재시험 · 클리닉 보완 대상자 안내${dateHeader}]\n${lines.join("\n")}`
+      : "";
+
+  return {
+    recordDate: chosenDate,
+    retest,
+    clinicMakeup,
+    vocabSkipped,
+    absent,
+    totalCount: retest.length + clinicMakeup.length + vocabSkipped.length + absent.length,
+    formattedText,
+  };
+}
+
 export const CLINIC_GRADE_META: Record<
   ClinicGrade,
   { label: string; shortLabel: string; desc: string; badgeCls: string }

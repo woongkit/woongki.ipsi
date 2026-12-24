@@ -100,6 +100,10 @@ export default function AdminUnifiedPublishPage() {
   const [publishing, setPublishing] = useState(false);
   const [result, setResult] = useState<PublishResult | null>(null);
   const [kakaoDraft, setKakaoDraft] = useState("");
+  const [includeFollowup, setIncludeFollowup] = useState(true);
+  const [followupText, setFollowupText] = useState("");
+  const [followupCount, setFollowupCount] = useState(0);
+  const [loadingFollowup, setLoadingFollowup] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -107,6 +111,36 @@ export default function AdminUnifiedPublishPage() {
       setOrigin(window.location.origin);
     }
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    async function loadPending() {
+      if (targetClass === "all") {
+        setFollowupText("");
+        setFollowupCount(0);
+        return;
+      }
+      setLoadingFollowup(true);
+      try {
+        const res = await fetch(
+          `/api/admin/class-pending?class=${encodeURIComponent(targetClass)}&date=${encodeURIComponent(lessonDate)}`,
+          { cache: "no-store" }
+        );
+        if (!mounted || !res.ok) return;
+        const data = await res.json();
+        setFollowupText(data.formattedText || "");
+        setFollowupCount(Number(data.totalCount) || 0);
+      } catch {
+        // ignore
+      } finally {
+        if (mounted) setLoadingFollowup(false);
+      }
+    }
+    loadPending();
+    return () => {
+      mounted = false;
+    };
+  }, [targetClass, lessonDate]);
 
   useEffect(() => {
     if (!titleTouched) {
@@ -157,6 +191,9 @@ export default function AdminUnifiedPublishPage() {
       fd.set("lesson_date", lessonDate);
       fd.set("title", title.trim());
       fd.set("homework_content", homeworkContent.trim());
+      if (includeFollowup && followupText.trim()) {
+        fd.set("followup_summary", followupText.trim());
+      }
       fd.set("omr_label", omrLabel.trim());
       fd.set("omr_url", omrUrl.trim());
       fd.set("youtube_url", youtubeUrl.trim());
@@ -403,6 +440,47 @@ export default function AdminUnifiedPublishPage() {
             placeholder={`${targetClass !== "all" ? `[${targetClass}] ` : ""}${shortDate} 수업 과제 범위와 다음 수업 준비사항을 적어주세요.`}
             className="w-full p-3.5 rounded-xl border border-[#D4D4D8] focus:border-[#111113] text-[13.5px] leading-relaxed outline-none"
           />
+
+          {/* Auto-detected Retest & Clinic Makeup Student List */}
+          {targetClass !== "all" && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-[12.5px] font-black text-amber-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeFollowup}
+                    onChange={(e) => setIncludeFollowup(e.target.checked)}
+                    className="w-4 h-4 accent-[#111113]"
+                  />
+                  <span>
+                    공지 · 카톡 안내에 {targetClass} 재시험·클리닉 보완자 명단 자동 포함
+                  </span>
+                  {loadingFollowup ? (
+                    <span className="text-[11px] font-semibold text-amber-700">불러오는 중...</span>
+                  ) : followupCount > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10.5px] font-black">
+                      {followupCount}명 감지됨
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-amber-700">
+                      (현재 감지된 대상자 없음)
+                    </span>
+                  )}
+                </label>
+              </div>
+              {includeFollowup && followupText && (
+                <textarea
+                  value={followupText}
+                  onChange={(e) => setFollowupText(e.target.value)}
+                  rows={4}
+                  className="w-full p-2.5 rounded-lg border border-amber-300 bg-white text-[12.5px] leading-relaxed font-medium text-[#111113] outline-none"
+                />
+              )}
+              <p className="text-[11px] text-amber-800">
+                ※ 점수는 비공개로 이름과 보완/재시 일정만 표기됩니다. 공지 게시 후 조교가 추가 입력해도 공지 상세 화면에 실시간 반영됩니다.
+              </p>
+            </div>
+          )}
 
           {/* Quick OMR link attach */}
           <div className="pt-2 border-t border-[#F1F1F4] space-y-2.5">

@@ -2,11 +2,14 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import {
+  AlertCircle,
   ArrowUpRight,
   Bell,
   BookMarked,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   FileWarning,
@@ -19,6 +22,14 @@ import { SiteNav } from "@/components/SiteNav";
 import { SiteFooter } from "@/components/SiteFooter";
 import { HallOfFameSection, ExamHallOfFameItem } from "@/components/HallOfFameSection";
 import { getClassDef, normalizeClassName, WK_CLASSES, WK_CLASS_IDS } from "@/lib/classes";
+import {
+  CLINIC_FEEDBACK_START_DATE,
+  detectClinicFollowup,
+  formatClinicFollowupLabel,
+  formatKoreanShortDate,
+  isVocabNotTaken,
+  type DailyRecord,
+} from "@/lib/wk-ops";
 
 function matchesStudentClass(
   targetClass: string | null | undefined,
@@ -77,6 +88,23 @@ export default async function HomePage() {
   }
 
   const isStudentLoggedIn = Boolean(studentId && !isAdmin && loggedStudentRealName);
+
+  // Fetch student's own recent daily_records (for personal "오늘 내가 해야 할 일" board)
+  let studentDailyRecords: DailyRecord[] = [];
+  if (isStudentLoggedIn && studentId && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const adminDb = createSupabaseAdmin(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY
+    );
+    const { data: myRecs } = await adminDb
+      .from("daily_records")
+      .select("*")
+      .eq("student_id", studentId)
+      .gte("record_date", CLINIC_FEEDBACK_START_DATE)
+      .order("record_date", { ascending: false })
+      .limit(12);
+    studentDailyRecords = (myRecs as DailyRecord[]) || [];
+  }
 
   const [
     { data: allNotices },
@@ -200,6 +228,138 @@ export default async function HomePage() {
     )
     .slice(0, 4);
 
+  // Build personal To-Do items for logged-in student
+  interface StudentTodoItem {
+    id: string;
+    tone: "rose" | "amber" | "indigo" | "sky" | "neutral";
+    badge: string;
+    title: string;
+    detail: string;
+    href: string;
+    ctaLabel: string;
+  }
+
+  const personalTodos: StudentTodoItem[] = [];
+  if (isStudentLoggedIn && studentId) {
+    const latestRec = studentDailyRecords[0] || null;
+    const pendingRetests = studentDailyRecords.filter(
+      (r) =>
+        r.attendance !== "absent" &&
+        !isVocabNotTaken(r) &&
+        r.retest_required &&
+        !r.retest_completed
+    );
+
+    if (pendingRetests.length > 0) {
+      const top = pendingRetests[0];
+      const dt = formatKoreanShortDate(top.retest_date);
+      const recDt = formatKoreanShortDate(top.record_date);
+      personalTodos.push({
+        id: "retest",
+        tone: "rose",
+        badge: "단어 재시험",
+        title: dt
+          ? `${dt} 단어 재시험 통과 필요 (${recDt} 1차 ${top.vocab_score}점)`
+          : `단어 재시험 대상 (${recDt} 1차 ${top.vocab_score}점 · 90점 이상 통과)`,
+        detail:
+          pendingRetests.length > 1
+            ? `미통과 단어 회차가 총 ${pendingRetests.length}건 있습니다. 단어 오답장에서 틀린 단어를 먼저 복습하세요.`
+            : "내 단어 오답장에서 틀린 단어를 먼저 복습하고 재시험을 준비하세요.",
+        href: `/vocab-wrongs/${studentId}`,
+        ctaLabel: "단어 오답장 복습",
+      });
+    }
+
+    if (
+      latestRec &&
+      latestRec.attendance !== "absent" &&
+      (latestRec.clinic_grade === "incomplete" || latestRec.clinic_grade === "C") &&
+      !latestRec.weekend_completed
+    ) {
+      const plan = detectClinicFollowup(latestRec.memo, latestRec.makeup_date);
+      const label = formatClinicFollowupLabel(plan, latestRec.makeup_date);
+      const recDt = formatKoreanShortDate(latestRec.record_date);
+      personalTodos.push({
+        id: "clinic-makeup",
+        tone: "amber",
+        badge: "클리닉 보완",
+        title: label
+          ? `${recDt} 클리닉 보완 — ${label}`
+          : `${recDt} 클리닉 ${latestRec.clinic_grade === "incomplete" ? "미완료" : "C등급"} 보완 필요`,
+        detail:
+          plan === "homework"
+            ? "남은 클리닉 분량을 과제로 마무리해서 다음 수업에 지참하세요."
+            : plan === "before_next_class"
+              ? "다음 수업 시작 전 일찍 등원해서 클리닉 보완을 마무리합니다."
+              : plan === "next_class"
+                ? "다음 정규 수업 시간에 미완료 클리닉 분량을 이어서 보완합니다."
+                : "지정된 보완 일정에 맞춰 빠진 클리닉 분량을 마무리하세요.",
+        href: "/student",
+        ctaLabel: "내 클리닉 기록",
+      });
+    }
+
+    if (
+      latestRec &&
+      latestRec.attendance !== "absent" &&
+      (latestRec.homework_status === "partial" || latestRec.homework_status === "missing")
+    ) {
+      const recDt = formatKoreanShortDate(latestRec.record_date);
+      personalTodos.push({
+        id: "prev-hw",
+        tone: "amber",
+        badge: "이전 과제 보완",
+        title: `${recDt} 이전 수업 과제 ${latestRec.homework_status === "missing" ? "미제출" : "미흡"} 분량 마무리`,
+        detail: "밀린 과제 풀이·채점·오답 정리까지 마쳐 다음 수업에 지참하세요.",
+        href: "/notice",
+        ctaLabel: "과제 공지 확인",
+      });
+    }
+
+    if (latestRec && latestRec.attendance !== "absent" && isVocabNotTaken(latestRec)) {
+      const recDt = formatKoreanShortDate(latestRec.record_date);
+      personalTodos.push({
+        id: "vocab-skip",
+        tone: "indigo",
+        badge: "단어 누적 응시",
+        title: `${recDt} 단어 미응시 → 다음 수업 누적 범위 시험 준비`,
+        detail: "워드마스터 수능 2000 해당 누적 Day 범위를 미리 암기해 오세요.",
+        href: "/notice",
+        ctaLabel: "단어 범위 확인",
+      });
+    }
+
+    if (latestRec && latestRec.attendance === "absent") {
+      const recDt = formatKoreanShortDate(latestRec.record_date);
+      personalTodos.push({
+        id: "absent-makeup",
+        tone: "sky",
+        badge: "결석 보강",
+        title: `${recDt} 결석 수업 복습 영상 시청 & 필기 보완`,
+        detail: "다음 등원 전까지 복습 영상을 시청하고 필기를 마무리해 오세요.",
+        href: "/lecture",
+        ctaLabel: "복습 영상 보기",
+      });
+    }
+
+    // Always include latest class homework notice so student sees current homework immediately
+    const latestHwNotice =
+      visibleNotices.find((n) => n.title.includes("과제")) || visibleNotices[0];
+    if (latestHwNotice) {
+      personalTodos.push({
+        id: `hw-notice-${latestHwNotice.id}`,
+        tone: "neutral",
+        badge: "이번 주 과제",
+        title: latestHwNotice.title,
+        detail: `${new Date(latestHwNotice.created_at).toLocaleDateString("ko-KR")} 게시 · 단어 범위, 교재 과제, 해설지 링크를 확인하세요.`,
+        href: `/notice/${latestHwNotice.id}`,
+        ctaLabel: "과제 자세히 보기",
+      });
+    }
+  }
+
+  const urgentTodoCount = personalTodos.filter((t) => t.tone !== "neutral").length;
+
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#111113] selection:bg-[#111113] selection:text-white">
       <SiteNav active="home" />
@@ -240,6 +400,92 @@ export default async function HomePage() {
                   <span>내 학습 리포트 · 성적</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </Link>
+              </div>
+
+              {/* PERSONAL TO-DO BOARD: 오늘 내가 해야 할 일 (재시험 · 보완 · 과제) */}
+              <div className="border-2 border-[#111113] rounded-2xl p-5 sm:p-6 bg-white space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="w-5 h-5 text-[#111113]" />
+                    <h2 className="text-[17px] font-black text-[#111113]">
+                      {loggedStudentRealName}님이 지금 챙겨야 할 일
+                    </h2>
+                    {urgentTodoCount > 0 ? (
+                      <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black">
+                        필수 {urgentTodoCount}건
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        밀린 재시·보완 없음
+                      </span>
+                    )}
+                  </div>
+                  <Link
+                    href="/student"
+                    className="text-[12px] font-bold text-[#52525B] hover:text-[#111113]"
+                  >
+                    전체 학습 기록 보기 →
+                  </Link>
+                </div>
+
+                {personalTodos.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 text-[13px] font-bold text-emerald-900">
+                    현재 등록된 재시험이나 보완 과제가 없습니다! 수업 일정에 맞춰 꾸준히 학습해 주세요.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {personalTodos.map((todo) => {
+                      const toneStyle =
+                        todo.tone === "rose"
+                          ? "bg-rose-50/70 border-rose-200 hover:border-rose-400"
+                          : todo.tone === "amber"
+                            ? "bg-amber-50/70 border-amber-200 hover:border-amber-400"
+                            : todo.tone === "indigo"
+                              ? "bg-indigo-50/70 border-indigo-200 hover:border-indigo-400"
+                              : todo.tone === "sky"
+                                ? "bg-sky-50/70 border-sky-200 hover:border-sky-400"
+                                : "bg-[#FAFAFB] border-[#E4E4E7] hover:border-[#111113]";
+                      const badgeStyle =
+                        todo.tone === "rose"
+                          ? "bg-rose-600 text-white"
+                          : todo.tone === "amber"
+                            ? "bg-amber-600 text-white"
+                            : todo.tone === "indigo"
+                              ? "bg-indigo-600 text-white"
+                              : todo.tone === "sky"
+                                ? "bg-sky-600 text-white"
+                                : "bg-[#111113] text-white";
+
+                      return (
+                        <Link
+                          key={todo.id}
+                          href={todo.href}
+                          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border transition-all group ${toneStyle}`}
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-black ${badgeStyle}`}
+                              >
+                                {todo.tone !== "neutral" && <AlertCircle className="w-3 h-3" />}
+                                {todo.badge}
+                              </span>
+                              <span className="text-[14.5px] font-black text-[#111113]">
+                                {todo.title}
+                              </span>
+                            </div>
+                            <p className="text-[12.5px] text-[#52525B]">{todo.detail}</p>
+                          </div>
+                          <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-white border border-[#D4D4D8] group-hover:border-[#111113] text-[12px] font-black text-[#111113] shrink-0 w-fit">
+                            {todo.ctaLabel}
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* First-Screen Quick Actions (4 Core Tasks) */}

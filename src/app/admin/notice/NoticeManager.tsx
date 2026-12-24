@@ -82,6 +82,37 @@ export function NoticeManager({ initialNotices }: { initialNotices: Notice[] }) 
     setEditPinned(false);
   }
 
+  async function handleInsertPendingStudents(mode: "create" | "edit") {
+    const cls = mode === "create" ? targetClass : editTargetClass;
+    if (!cls || cls === "전체") {
+      toast.error("먼저 대상 반(심학1/교하1/심학2/심학3)을 선택해 주세요.");
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/admin/class-pending?class=${encodeURIComponent(cls)}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.formattedText) {
+        toast(`${cls} 반에 현재 등록된 재시험·클리닉 보완 대상자가 없습니다.`);
+        return;
+      }
+      if (mode === "create") {
+        setContent((prev) =>
+          prev.trim() ? `${prev.trim()}\n\n${data.formattedText}` : data.formattedText
+        );
+      } else {
+        setEditContent((prev) =>
+          prev.trim() ? `${prev.trim()}\n\n${data.formattedText}` : data.formattedText
+        );
+      }
+      toast.success(`${cls} 재시험·보완 대상자 ${data.totalCount}명을 본문에 반영했습니다.`);
+    } catch {
+      toast.error("대상자 불러오기에 실패했습니다.");
+    }
+  }
+
   async function handleCreate() {
     if (!title.trim() || !content.trim()) return;
     setSaving(true);
@@ -217,14 +248,23 @@ export function NoticeManager({ initialNotices }: { initialNotices: Notice[] }) 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-6 shadow-sm space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[15px] font-black text-[#111113]">새 공지사항 작성</h2>
-              <button
-                type="button"
-                onClick={() => setTitle(formatTodayHomeworkTitle(targetClass))}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-[#111113] text-[12px] font-bold rounded-lg transition-colors cursor-pointer"
-              >
-                <CalendarDays className="w-3.5 h-3.5" />
-                당일 과제 제목 채우기 ({formatTodayHomeworkTitle(targetClass)})
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTitle(formatTodayHomeworkTitle(targetClass))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-[#111113] text-[12px] font-bold rounded-lg transition-colors cursor-pointer"
+                >
+                  <CalendarDays className="w-3.5 h-3.5" />
+                  당일 과제 제목 채우기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleInsertPendingStudents("create")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 text-[12px] font-bold rounded-lg transition-colors cursor-pointer"
+                >
+                  재시험·보완자 불러오기
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -308,14 +348,23 @@ export function NoticeManager({ initialNotices }: { initialNotices: Notice[] }) 
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[13px] font-black text-[#111113]">공지사항 수정 중</span>
-                      <button
-                        type="button"
-                        onClick={() => setEditTitle(formatTodayHomeworkTitle(editTargetClass))}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-[#111113] text-[11.5px] font-bold rounded-lg transition-colors cursor-pointer"
-                      >
-                        <CalendarDays className="w-3.5 h-3.5" />
-                        당일 과제 제목 적용
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditTitle(formatTodayHomeworkTitle(editTargetClass))}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-[#111113] text-[11.5px] font-bold rounded-lg transition-colors cursor-pointer"
+                        >
+                          <CalendarDays className="w-3.5 h-3.5" />
+                          당일 과제 제목 적용
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleInsertPendingStudents("edit")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11.5px] font-bold rounded-lg transition-colors cursor-pointer"
+                        >
+                          재시험·보완자 불러오기
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
