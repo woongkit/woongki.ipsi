@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SiteNav } from "@/components/SiteNav";
 import { SiteFooter } from "@/components/SiteFooter";
+import { StudyHubTabs } from "@/components/StudyHubTabs";
 import { ArrowUpRight } from "lucide-react";
 import { normalizeClassName, WK_CLASS_IDS } from "@/lib/classes";
 
@@ -101,14 +102,14 @@ export default async function LecturePage({
       <SiteNav active="lecture" />
 
       <main className="flex-1 jp-container py-10 sm:py-14 space-y-10">
-        <section className="pb-6 border-b border-[#DDDDDD] space-y-4">
+        <section className="pb-6 border-b border-[#E4E4E7] space-y-4">
+          <StudyHubTabs active="lecture" classParam={activeFilter} />
           <div>
-            <p className="text-[12px] tracking-[0.06em] uppercase text-[#777777]">
-              VIDEO ARCHIVE
-            </p>
-            <h1 className="mt-2 jp-display-title">LECTURES</h1>
-            <p className="text-[14.5px] text-[#777777] mt-2">
-              수업 복습 영상, 결석 보강 강의 및 연계 과제 안내
+            <h1 className="text-[26px] sm:text-[32px] font-black tracking-[-0.03em] text-[#111113]">
+              수업 복습 영상
+            </h1>
+            <p className="text-[14px] text-[#71717A] mt-1">
+              결석 보강 및 수업 핵심 복습 영상을 언제든 다시 시청하세요.
             </p>
           </div>
 

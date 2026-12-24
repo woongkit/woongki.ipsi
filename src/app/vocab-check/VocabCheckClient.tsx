@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import toast from "react-hot-toast";
 import {
   ArrowRight,
@@ -232,11 +233,15 @@ export function VocabCheckClient({
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#111113]">
         <div className="max-w-lg mx-auto px-5 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center bg-[#111113] text-white text-[11px] font-black tracking-wider px-2 py-0.5 shrink-0">
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center bg-[#111113] hover:bg-[#27272A] text-white text-[11px] font-black tracking-wider px-2 py-0.5 rounded shrink-0 transition-colors"
+              title="홈으로"
+            >
               WK
-            </span>
+            </Link>
             <span className="text-[13px] font-black tracking-tight truncate">
-              {step === "pick" && activeSession ? activeSession.title : "VOCAB CHECK"}
+              {step === "pick" && activeSession ? activeSession.title : "단어 오답 QR"}
             </span>
           </div>
           {step === "pick" ? (
@@ -250,14 +255,30 @@ export function VocabCheckClient({
               오답 {wrongNumbers.length}개 · {liveScore}점
             </span>
           ) : (
-            <span className="text-[11px] font-bold text-[#71717A] shrink-0">
-              WOONGKEY ENGLISH
-            </span>
+            <Link
+              href="/"
+              className="text-[12px] font-bold text-[#71717A] hover:text-[#111113] shrink-0 transition-colors"
+            >
+              ← 홈으로
+            </Link>
           )}
         </div>
       </header>
 
       <main className="max-w-lg mx-auto px-5 pt-7 pb-28">
+        {step !== "pick" && (
+          <div className="inline-flex items-center p-1 rounded-2xl bg-[#F4F4F5] border border-[#E4E4E7] gap-1 mb-6">
+            <Link
+              href="/omr"
+              className="px-3.5 py-1.5 rounded-xl text-[#71717A] hover:text-[#111113] text-[12.5px] font-bold transition-colors"
+            >
+              실시간 OMR 제출
+            </Link>
+            <span className="px-3.5 py-1.5 rounded-xl bg-white text-[#111113] text-[12.5px] font-black shadow-sm">
+              단어 오답 QR 입력
+            </span>
+          </div>
+        )}
         {/* NO ACTIVE SESSIONS */}
         {sessions.length === 0 ? (
           <div className="pt-10 text-center space-y-3 border-t-2 border-b border-[#111113] py-12">

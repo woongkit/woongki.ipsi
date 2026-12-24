@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import toast from "react-hot-toast";
 import {
   ArrowRight,
@@ -304,11 +305,15 @@ export function OmrClient({
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#111113]">
         <div className="max-w-lg mx-auto px-5 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center bg-[#111113] text-white text-[11px] font-black tracking-wider px-2 py-0.5 shrink-0">
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center bg-[#111113] hover:bg-[#27272A] text-white text-[11px] font-black tracking-wider px-2 py-0.5 rounded shrink-0 transition-colors"
+              title="홈으로"
+            >
               WK
-            </span>
+            </Link>
             <span className="text-[13px] font-black tracking-tight truncate">
-              {step === "omr" ? activeExam.shortTitle : "LIVE OMR"}
+              {step === "omr" ? activeExam.shortTitle : "실시간 OMR"}
             </span>
           </div>
           {step === "omr" ? (
@@ -316,9 +321,12 @@ export function OmrClient({
               {answeredCount} / {activeQuestions.length}
             </span>
           ) : (
-            <span className="text-[11px] font-bold text-[#71717A] shrink-0">
-              WOONGKEY ENGLISH
-            </span>
+            <Link
+              href="/"
+              className="text-[12px] font-bold text-[#71717A] hover:text-[#111113] shrink-0 transition-colors"
+            >
+              ← 홈으로
+            </Link>
           )}
         </div>
         {step === "omr" && (
@@ -335,15 +343,23 @@ export function OmrClient({
         {/* ================= STEP 1: EXAM + CLASS + NAME ================= */}
         {step === "info" && (
           <div>
-            <div className="border-b-2 border-[#111113] pb-5 mb-7">
-              <p className="text-[11px] font-bold tracking-[0.08em] text-[#71717A] uppercase mb-1.5">
-                NO-LOGIN WEB OMR
-              </p>
+            <div className="inline-flex items-center p-1 rounded-2xl bg-[#F4F4F5] border border-[#E4E4E7] gap-1 mb-6">
+              <span className="px-3.5 py-1.5 rounded-xl bg-white text-[#111113] text-[12.5px] font-black shadow-sm">
+                실시간 OMR 제출
+              </span>
+              <Link
+                href="/vocab-check"
+                className="px-3.5 py-1.5 rounded-xl text-[#71717A] hover:text-[#111113] text-[12.5px] font-bold transition-colors"
+              >
+                단어 오답 QR 입력
+              </Link>
+            </div>
+            <div className="border-b border-[#E4E4E7] pb-5 mb-7">
               <h1 className="text-[24px] font-black tracking-tight leading-tight">
                 실시간 OMR 답안 제출
               </h1>
-              <p className="text-[13px] font-medium text-[#52525B] mt-2">
-                로그인 없이 시험 · 반 · 이름만 선택하고 바로 답안을 제출하세요.
+              <p className="text-[13.5px] font-medium text-[#52525B] mt-1.5">
+                교재·회차와 이름만 확인하고 답안을 제출하면 바로 채점됩니다.
               </p>
             </div>
 

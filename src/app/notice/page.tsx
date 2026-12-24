@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SiteNav } from "@/components/SiteNav";
 import { SiteFooter } from "@/components/SiteFooter";
+import { StudyHubTabs } from "@/components/StudyHubTabs";
 import { ArrowUpRight } from "lucide-react";
 import { normalizeClassName, WK_CLASS_IDS } from "@/lib/classes";
 
@@ -90,14 +91,14 @@ export default async function NoticePage({
       <SiteNav active="notice" />
 
       <main className="flex-1 jp-container py-10 sm:py-14 space-y-8">
-        <section className="pb-6 border-b border-[#DDDDDD] space-y-4">
+        <section className="pb-6 border-b border-[#E4E4E7] space-y-4">
+          <StudyHubTabs active="notice" classParam={activeFilter} />
           <div>
-            <p className="text-[12px] tracking-[0.06em] uppercase text-[#777777]">
-              COMMUNICATION
-            </p>
-            <h1 className="mt-2 jp-display-title">NOTICES</h1>
-            <p className="text-[14.5px] text-[#777777] mt-2">
-              수업 과제 공지, 해설지 안내 및 반별 주요 일정
+            <h1 className="text-[26px] sm:text-[32px] font-black tracking-[-0.03em] text-[#111113]">
+              과제 · 공지사항
+            </h1>
+            <p className="text-[14px] text-[#71717A] mt-1">
+              수업 과제 공지, 해설지 안내 및 반별 주요 일정을 확인하세요.
             </p>
           </div>
 
