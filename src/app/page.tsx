@@ -207,58 +207,75 @@ export default async function HomePage() {
 
   const pendingRetests = studentDailyRecords.filter(
     (r) =>
-      r.attendance !== "absent" &&
-      !isVocabNotTaken(r) &&
       r.retest_required &&
-      !r.retest_completed
+      !r.retest_completed &&
+      (r.attendance === "absent" || !isVocabNotTaken(r))
   );
 
   if (pendingRetests.length > 0) {
     const top = pendingRetests[0];
     const dt = formatKoreanShortDate(top.retest_date);
     const recDt = formatKoreanShortDate(top.record_date);
+    const isAbsentRetest = top.attendance === "absent";
     personalAlerts.push({
       id: "retest",
       tone: "rose",
-      badge: "단어 재시험",
-      title: dt
-        ? `${dt} 단어 재시험 통과 필요 (${recDt} 1차 ${top.vocab_score}점)`
-        : `단어 재시험 대상 (${recDt} 1차 ${top.vocab_score}점 · 90점 통과)`,
-      detail:
-        pendingRetests.length > 1
+      badge: isAbsentRetest ? "결석 · 단어 보충" : "단어 재시험",
+      title: isAbsentRetest
+        ? dt
+          ? `${dt} 결석분 단어 시험 보충 필요 (${recDt} 결석)`
+          : `${recDt} 결석분 단어 시험 보충 필요 (90점 통과)`
+        : dt
+          ? `${dt} 단어 재시험 통과 필요 (${recDt} 1차 ${top.vocab_score}점)`
+          : `단어 재시험 대상 (${recDt} 1차 ${top.vocab_score}점 · 90점 통과)`,
+      detail: isAbsentRetest
+        ? "결석한 회차의 단어 시험을 보충 응시해야 해요. 해당 회차 단어 범위를 미리 암기해 오세요."
+        : pendingRetests.length > 1
           ? `미통과 회차가 총 ${pendingRetests.length}건 있어요. 내 단어 오답장에서 틀린 단어를 먼저 복습하세요.`
           : "내 단어 오답장에서 틀린 단어를 먼저 복습하고 재시험을 준비하세요.",
-      href: `/vocab-wrongs/${studentId}`,
-      ctaLabel: "단어 오답장 복습",
+      href: isAbsentRetest ? "/notice" : `/vocab-wrongs/${studentId}`,
+      ctaLabel: isAbsentRetest ? "단어 범위 확인" : "단어 오답장 복습",
     });
   }
 
   if (
     latestRec &&
-    latestRec.attendance !== "absent" &&
-    (latestRec.clinic_grade === "incomplete" || latestRec.clinic_grade === "C") &&
+    ((latestRec.attendance !== "absent" &&
+      (latestRec.clinic_grade === "incomplete" || latestRec.clinic_grade === "C")) ||
+      (latestRec.attendance === "absent" && latestRec.clinic_grade === "incomplete")) &&
     !latestRec.weekend_completed
   ) {
     const plan = detectClinicFollowup(latestRec.memo, latestRec.makeup_date);
     const label = formatClinicFollowupLabel(plan, latestRec.makeup_date);
     const recDt = formatKoreanShortDate(latestRec.record_date);
+    const isAbsentClinic = latestRec.attendance === "absent";
     const hasWeeklyNote = (latestRec.memo || "").includes("주간테스트");
     personalAlerts.push({
       id: "clinic-makeup",
       tone: "amber",
-      badge: hasWeeklyNote ? "클리닉 · 주간테스트 오답" : "클리닉 보완",
-      title: label
-        ? `${recDt} ${hasWeeklyNote ? "클리닉 + 주간테스트 오답" : "클리닉 보완"} — ${label}`
-        : `${recDt} 클리닉 ${latestRec.clinic_grade === "incomplete" ? "미완료" : "C등급"} 보완 필요`,
-      detail: hasWeeklyNote
-        ? "미완료 클리닉과 주간테스트 오답을 해설지 PDF를 참고해 완료한 뒤 다음 수업에 지참하세요."
-        : plan === "homework"
-          ? "남은 클리닉 분량을 과제로 마무리해서 다음 수업에 지참하세요."
-          : plan === "before_next_class"
-            ? "다음 수업 시작 전 일찍 등원해서 클리닉 보완을 마무리합니다."
-            : plan === "next_class"
-              ? "다음 정규 수업 시간에 미완료 클리닉 분량을 이어서 보완합니다."
-              : "지정된 일정에 맞춰 빠진 클리닉 분량을 마무리해서 지참하세요.",
+      badge: isAbsentClinic
+        ? "결석 · 클리닉 보충"
+        : hasWeeklyNote
+          ? "클리닉 · 주간테스트 오답"
+          : "클리닉 보완",
+      title: isAbsentClinic
+        ? label
+          ? `${recDt} 결석 클리닉 · 주간테스트 보충 — ${label}`
+          : `${recDt} 결석분 클리닉 · 주간테스트 보충 필요`
+        : label
+          ? `${recDt} ${hasWeeklyNote ? "클리닉 + 주간테스트 오답" : "클리닉 보완"} — ${label}`
+          : `${recDt} 클리닉 ${latestRec.clinic_grade === "incomplete" ? "미완료" : "C등급"} 보완 필요`,
+      detail: isAbsentClinic
+        ? "결석한 회차의 클리닉 및 주간테스트 보충이 필요해요. 복습 영상 시청 후 안내된 일정에 맞춰 보충을 진행하세요."
+        : hasWeeklyNote
+          ? "미완료 클리닉과 주간테스트 오답을 해설지 PDF를 참고해 완료한 뒤 다음 수업에 지참하세요."
+          : plan === "homework"
+            ? "남은 클리닉 분량을 과제로 마무리해서 다음 수업에 지참하세요."
+            : plan === "before_next_class"
+              ? "다음 수업 시작 전 일찍 등원해서 클리닉 보완을 마무리합니다."
+              : plan === "next_class"
+                ? "다음 정규 수업 시간에 미완료 클리닉 분량을 이어서 보완합니다."
+                : "지정된 일정에 맞춰 빠진 클리닉 분량을 마무리해서 지참하세요.",
       href: parsedPlan?.pdfLinks?.[0]?.url ? "/resources" : "/student",
       ctaLabel: parsedPlan?.pdfLinks?.[0]?.url ? "해설지 PDF 보기" : "내 클리닉 기록",
     });

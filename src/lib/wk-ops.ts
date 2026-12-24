@@ -314,10 +314,23 @@ export function buildClassNoticeFollowupSummary(params: {
     if (!name) continue;
 
     if (r.attendance === "absent") {
+      const hasWordMakeup = Boolean(r.retest_required && !r.retest_completed);
+      const hasClinicMakeup = Boolean(
+        r.clinic_grade === "incomplete" && !r.weekend_completed
+      );
+      const plan = detectClinicFollowup(r.memo, r.makeup_date);
+      const planLabel = formatClinicFollowupLabel(plan, r.makeup_date);
+      const extras: string[] = ["복습 영상"];
+      if (hasWordMakeup) extras.push("단어 보충");
+      if (hasClinicMakeup) extras.push("클리닉·주간테스트 보충");
+      const detail =
+        extras.length > 1
+          ? `${extras.join(" + ")}${planLabel ? ` (${planLabel})` : ""}`
+          : "결석 보강(복습 영상 시청)";
       absent.push({
         studentId: r.student_id,
         name,
-        detail: "결석 보강(복습 영상 시청)",
+        detail,
       });
       continue;
     }
@@ -377,7 +390,14 @@ export function buildClassNoticeFollowupSummary(params: {
     );
   }
   if (absent.length > 0) {
-    lines.push(`• 결석 보강(복습 영상 필수): ${absent.map((x) => x.name).join(", ")}`);
+    const anyFullMakeup = absent.some(
+      (x) => x.detail.includes("단어") || x.detail.includes("클리닉")
+    );
+    lines.push(
+      anyFullMakeup
+        ? `• 결석 보강(복습 영상 + 단어·클리닉/주간테스트 보충): ${absent.map((x) => x.name).join(", ")}`
+        : `• 결석 보강(복습 영상 필수): ${absent.map((x) => x.name).join(", ")}`
+    );
   }
 
   const dateHeader = chosenDate ? ` (${formatKoreanShortDate(chosenDate)} 기준)` : "";
@@ -1337,7 +1357,29 @@ export function buildAutoWeeklyFeedback(params: {
   const hasSpecificClinicNotes = parsedMemo.clinicNotes.length > 0;
   const polishedClinicNotes = parsedMemo.clinicNotes.map(polishKoreanSentence).join(" ");
 
-  if (rec.clinic_grade === "A") {
+  if (rec.attendance === "absent") {
+    const absentMakeups: string[] = [];
+    if (rec.retest_required && !rec.retest_completed) {
+      absentMakeups.push(
+        retestDateStr ? `단어 시험 보충(${retestDateStr})` : "단어 시험 보충"
+      );
+    }
+    if (rec.clinic_grade === "incomplete" && !rec.weekend_completed) {
+      const plan = detectClinicFollowup(rec.memo, rec.makeup_date);
+      const planLabel = formatClinicFollowupLabel(plan, rec.makeup_date);
+      absentMakeups.push(
+        planLabel
+          ? `클리닉·주간테스트 보충(${planLabel})`
+          : "클리닉·주간테스트 보충"
+      );
+    }
+    diagParts.push(
+      absentMakeups.length > 0
+        ? `금일 결석으로 인해 해당 회차 단어 테스트와 클리닉(주간테스트)은 미응시 상태이며, 복습 영상 시청과 함께 ${absentMakeups.join(" 및 ")}을 진행할 예정입니다.`
+        : `금일 결석으로 인해 해당 회차 단어 테스트 및 현장 클리닉은 미응시 상태이며, 복습 영상으로 진도를 보완하도록 안내했습니다.`
+    );
+    if (hasSpecificClinicNotes) diagParts.push(polishedClinicNotes);
+  } else if (rec.clinic_grade === "A") {
     if (hasSpecificClinicNotes) {
       diagParts.push(
         `클리닉 성취도는 [A등급 · 우수]을 기록했으며, ${polishedClinicNotes}`

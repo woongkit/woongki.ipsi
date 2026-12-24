@@ -893,9 +893,15 @@ export default function AdminClinicHubPage() {
                             <span className="text-xs text-slate-500">
                               {rec.week_label} ({rec.record_date})
                             </span>
-                            <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 text-[11px] font-bold">
-                              1차 {rec.vocab_score}점
-                            </span>
+                            {rec.attendance === "absent" ? (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                                결석 · 단어 보충
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 text-[11px] font-bold">
+                                1차 {rec.vocab_score}점
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1048,7 +1054,11 @@ export default function AdminClinicHubPage() {
                 const fbDraft = rec ? feedbackDrafts[rec.id] : undefined;
                 const vocabSkipped = isVocabNotTaken(rec);
                 const showRetestDatePicker = Boolean(
-                  rec && !vocabSkipped && rec.attendance !== "absent" && rec.vocab_score < 90 && !rec.retest_completed
+                  rec &&
+                    !vocabSkipped &&
+                    !rec.retest_completed &&
+                    ((rec.attendance !== "absent" && rec.vocab_score < 90) ||
+                      (rec.attendance === "absent" && rec.retest_required))
                 );
                 const showMakeupDatePicker = Boolean(
                   rec &&

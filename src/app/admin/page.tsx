@@ -457,12 +457,15 @@ export default function AdminTodayBoardPage() {
         ? 0
         : Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
     const hw: HomeworkStatus = d.homework_status || "done";
-    const grade: ClinicGrade = d.clinic_grade || "A";
-    const isVocabSkipped = score === 0 && /미구매|미응시/.test(d.memo);
+    const grade: ClinicGrade = isAbsent ? "incomplete" : d.clinic_grade || "A";
+    const isVocabSkipped = !isAbsent && score === 0 && /미구매|미응시/.test(d.memo);
+    const baseMemo = isAbsent
+      ? d.memo.trim() || "결석 보충 (복습 영상 + 단어 시험 + 클리닉·주간테스트)"
+      : d.memo;
     const finalMemo =
-      grade === "C" || grade === "incomplete"
-        ? applyClinicFollowupToMemo(d.memo, d.followup_plan)
-        : stripFollowupTagFromMemo(d.memo);
+      isAbsent || grade === "C" || grade === "incomplete"
+        ? applyClinicFollowupToMemo(baseMemo, d.followup_plan)
+        : stripFollowupTagFromMemo(baseMemo);
 
     return {
       student_id: stu.id,
@@ -472,13 +475,14 @@ export default function AdminTodayBoardPage() {
       attendance: d.attendance!,
       vocab_score: isAbsent ? 0 : score,
       homework_status: isAbsent ? "none" : hw,
-      clinic_grade: isAbsent ? "A" : grade,
-      retest_required: !isAbsent && !isVocabSkipped && score < 90,
-      retest_date: !isAbsent && score < 90 && d.retest_date ? d.retest_date : null,
-      weekend_summon: false,
+      clinic_grade: grade,
+      retest_required: isAbsent ? true : !isVocabSkipped && score < 90,
+      retest_date:
+        (isAbsent || score < 90) && d.retest_date ? d.retest_date : null,
+      ...(isAbsent ? { retest_reason: "결석 보충" } : {}),
+      weekend_summon: isAbsent,
       makeup_date:
-        !isAbsent &&
-        (grade === "C" || grade === "incomplete") &&
+        (isAbsent || grade === "C" || grade === "incomplete") &&
         d.followup_plan === "custom_date" &&
         d.makeup_date
           ? d.makeup_date
@@ -1671,19 +1675,71 @@ export default function AdminTodayBoardPage() {
                       </div>
                     </div>
 
-                    {/* Absent Collapsed View */}
+                    {/* Absent Collapsed View (auto-enrolls word retest + clinic/weekly-test makeup) */}
                     {isAbsent ? (
-                      <div className="rounded-xl bg-rose-50/60 border border-rose-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[12.5px] font-bold text-rose-800">
-                          결석 처리되었습니다. (단어 · 과제 · 클리닉 입력은 자동으로 생략됩니다)
-                        </span>
-                        <input
-                          type="text"
-                          value={d.memo}
-                          onChange={(e) => patchRow(stu.id, { memo: e.target.value })}
-                          placeholder="결석 사유·보강 메모 (선택)"
-                          className="flex-1 min-w-[200px] max-w-[360px] px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-[12px] outline-none"
-                        />
+                      <div className="rounded-xl bg-rose-50/70 border border-rose-200 px-3.5 py-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10.5px] font-black">
+                              결석 자동 연동
+                            </span>
+                            <span className="text-[12.5px] font-bold text-rose-900">
+                              복습 영상 + 단어 보충(재시험) + 클리닉(주간테스트) 보충이 자동 등록됩니다.
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            value={d.memo}
+                            onChange={(e) => patchRow(stu.id, { memo: e.target.value })}
+                            placeholder="결석 사유·보충 메모 (선택)"
+                            className="flex-1 min-w-[200px] max-w-[340px] px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-[12px] outline-none"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-rose-200/70">
+                          <span className="text-[11px] font-black text-rose-800">
+                            보충 방식 (선택):
+                          </span>
+                          {CLINIC_FOLLOWUP_OPTIONS.map((opt) => {
+                            const selected = d.followup_plan === opt.key;
+                            return (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                onClick={() =>
+                                  patchRow(stu.id, {
+                                    followup_plan: selected ? "" : opt.key,
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                  selected
+                                    ? "bg-[#111113] text-white border-[#111113]"
+                                    : "bg-white text-rose-900 border-rose-200 hover:border-[#111113]"
+                                }`}
+                              >
+                                {selected ? "✓ " : ""}
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                          {d.followup_plan === "custom_date" && (
+                            <input
+                              type="date"
+                              value={d.makeup_date}
+                              onChange={(e) => patchRow(stu.id, { makeup_date: e.target.value })}
+                              className="px-2 py-1 rounded-lg border border-rose-300 bg-white text-[11.5px] font-bold text-[#111113]"
+                            />
+                          )}
+                          <label className="inline-flex items-center gap-1.5 ml-auto text-[11px] font-bold text-rose-900">
+                            <span>단어 보충일:</span>
+                            <input
+                              type="date"
+                              value={d.retest_date}
+                              onChange={(e) => patchRow(stu.id, { retest_date: e.target.value })}
+                              className="px-2 py-1 rounded-lg border border-rose-200 bg-white text-[11.5px] font-bold text-[#111113]"
+                            />
+                          </label>
+                        </div>
                       </div>
                     ) : (
                       <>
