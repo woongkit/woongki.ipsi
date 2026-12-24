@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import {
   ArrowRight,
@@ -77,6 +77,53 @@ export function VocabCheckClient({
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<SubmitReceipt | null>(null);
 
+  useEffect(() => {
+    let mounted = true;
+    async function hydrateStudentProfile() {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        if (mounted && res.ok) {
+          const data = await res.json();
+          if (data?.role === "student" && data?.student?.name) {
+            setStudentName((prev) => prev || data.student.name);
+            const cls = data.student.class_name as VocabClassId;
+            if (!initialClass && VOCAB_CLASS_OPTIONS.includes(cls)) {
+              setClassName(cls);
+              if (!initialSessionId) {
+                const matchingSess = sessions.find((s) => s.class_name === cls);
+                if (matchingSess) setSelectedSessionId(matchingSess.id);
+              }
+            }
+            return;
+          }
+        }
+      } catch {
+        // fallback to localStorage
+      }
+      if (!mounted || typeof window === "undefined") return;
+      try {
+        const saved = window.localStorage.getItem("wk_student_profile_v1");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.name) setStudentName((prev) => prev || String(parsed.name));
+          if (!initialClass && VOCAB_CLASS_OPTIONS.includes(parsed?.className)) {
+            setClassName(parsed.className as VocabClassId);
+            if (!initialSessionId) {
+              const matchingSess = sessions.find((s) => s.class_name === parsed.className);
+              if (matchingSess) setSelectedSessionId(matchingSess.id);
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    hydrateStudentProfile();
+    return () => {
+      mounted = false;
+    };
+  }, [initialClass, initialSessionId, sessions]);
+
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === selectedSessionId) || sessions[0] || null,
     [sessions, selectedSessionId]
@@ -106,6 +153,16 @@ export function VocabCheckClient({
     if (!studentName.trim()) {
       toast.error("이름을 입력해 주세요.");
       return;
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(
+          "wk_student_profile_v1",
+          JSON.stringify({ name: studentName.trim(), className })
+        );
+      } catch {
+        // ignore
+      }
     }
     setStep("pick");
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });

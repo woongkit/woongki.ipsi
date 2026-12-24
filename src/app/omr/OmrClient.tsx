@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import {
   ArrowRight,
@@ -98,6 +98,45 @@ export function OmrClient({
   const [reviewFilter, setReviewFilter] = useState<"all" | "wrong">("all");
   const [showRationale, setShowRationale] = useState(true);
 
+  useEffect(() => {
+    let mounted = true;
+    async function hydrateStudentProfile() {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        if (mounted && res.ok) {
+          const data = await res.json();
+          if (data?.role === "student" && data?.student?.name) {
+            setStudentName((prev) => prev || data.student.name);
+            const cls = data.student.class_name as OmrClassId;
+            if (!initialClass && OMR_CLASS_OPTIONS.includes(cls)) {
+              setClassName(cls);
+            }
+            return;
+          }
+        }
+      } catch {
+        // fallback to localStorage
+      }
+      if (!mounted || typeof window === "undefined") return;
+      try {
+        const saved = window.localStorage.getItem("wk_student_profile_v1");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.name) setStudentName((prev) => prev || String(parsed.name));
+          if (!initialClass && OMR_CLASS_OPTIONS.includes(parsed?.className)) {
+            setClassName(parsed.className as OmrClassId);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    hydrateStudentProfile();
+    return () => {
+      mounted = false;
+    };
+  }, [initialClass]);
+
   const activeExam = useMemo(
     () => examSets.find((s) => s.key === selectedExamKey) || examSets[0],
     [examSets, selectedExamKey]
@@ -187,6 +226,16 @@ export function OmrClient({
     if (!studentName.trim()) {
       toast.error("이름을 입력해 주세요.");
       return;
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(
+          "wk_student_profile_v1",
+          JSON.stringify({ name: studentName.trim(), className })
+        );
+      } catch {
+        // ignore
+      }
     }
     setStep("omr");
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });

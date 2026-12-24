@@ -2,47 +2,46 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import toast from "react-hot-toast";
 import {
-  FileText,
-  ClipboardList,
-  CalendarCheck,
-  Play,
-  Users,
-  Search,
+  Calendar,
+  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ListChecks,
-  CheckCircle2,
   Circle,
+  ClipboardCheck,
+  FileText,
+  ListChecks,
+  MessageSquare,
   Plus,
+  Printer,
+  QrCode,
+  Save,
+  Send,
+  Sparkles,
+  Users,
+  X,
 } from "lucide-react";
-import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
-import { WK_CLASSES, getLocalTodayIso, normalizeClassName } from "@/lib/classes";
-import { formatKoreanShortDate } from "@/lib/wk-ops";
-
-type CategoryKey = "exam" | "homework" | "clinic" | "materials" | "ops";
-
-interface ExamRow {
-  id: string;
-  title: string;
-  exam_date: string;
-  type: string | null;
-  target_class?: string | null;
-  is_active?: boolean;
-  is_published?: boolean;
-}
-
-interface StudentRow {
-  id: string;
-  name: string;
-  class_name: string | null;
-}
-
-interface SubRow {
-  exam_id: string;
-  percentage: number | null;
-}
+import {
+  getClassesForDate,
+  getLocalTodayIso,
+  getWeekLabelForDate,
+  normalizeClassName,
+  WK_CLASSES,
+} from "@/lib/classes";
+import {
+  ATTENDANCE_META,
+  AttendanceStatus,
+  CLINIC_GRADE_META,
+  ClinicGrade,
+  DailyRecord,
+  formatKoreanShortDate,
+  HOMEWORK_META,
+  HomeworkStatus,
+  WkStudentRow,
+} from "@/lib/wk-ops";
 
 interface TaTaskItem {
   id: string;
@@ -56,296 +55,433 @@ interface TaTaskItem {
   completed_by: string;
 }
 
-const LEGACY_TOOLS = [
-  {
-    title: "구형 시험 피드백 카드",
-    note: "일상 피드백은 '02 단어·클리닉·피드백'으로 통합됨",
-    href: "/admin/feedback",
-  },
-  {
-    title: "구형 시험 기반 클리닉 카드",
-    note: "주간테스트 정밀 카드가 별도 필요할 때만 사용",
-    href: "/admin/clinic-feedback",
-  },
-  {
-    title: "구형 단어별 오답 PDF 관리",
-    note: "회차별 100점·재시 관리는 '02 단어·클리닉·피드백' 사용",
-    href: "/admin/vocab",
-  },
-  {
-    title: "포털 방문 로그",
-    note: "학생 접속 이력 확인이 필요할 때만 조회",
-    href: "/admin/visits",
-  },
+interface RowDraft {
+  attendance: AttendanceStatus | null;
+  vocab_score: number;
+  homework_status: HomeworkStatus;
+  clinic_grade: ClinicGrade;
+  retest_date: string;
+  makeup_date: string;
+  memo: string;
+}
+
+type PresetCategory = "homework" | "clinic";
+
+const DEFAULT_HOMEWORK_PRESETS = [
+  "전 문항 성실히 풀이 및 오답 근거 정리까지 완벽 수행",
+  "지문 구문 표시와 모르는 어휘 정리가 매우 꼼꼼함",
+  "일부 문항 미풀이·채점 누락 — 현장에서 즉시 보완 점검 완료",
+  "풀이 완료했으나 오답 근거 파악이 약해 재점검 지도",
+  "과제 미지참/미완료 — 금·토 의무 클리닉에서 마무리 후 귀가 예정",
 ];
 
-export default function AdminPage() {
-  const [selectedClass, setSelectedClass] = useState<string>("all");
-  const [activeCategory, setActiveCategory] = useState<CategoryKey>("exam");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showLegacy, setShowLegacy] = useState(false);
+const DEFAULT_CLINIC_PRESETS = [
+  "핵심 어법(동사·준동사·관계사) 적용 정확도 우수",
+  "문장 구조 분석(직독직해) 속도와 정확도가 눈에 띄게 향상됨",
+  "주제문·선지 소거 근거 파악이 매우 안정적임",
+  "빈칸·순서 등 고난도 유형 근거 찾기 추가 훈련 진행",
+  "어법 개념 흔들림 있어 유사 변형 문항 1:1 재점검 완료",
+  "수업 집중도와 필기 태도 우수, 질문 참여도 매우 좋음",
+  "결석·조퇴분 복습 영상 시청 및 필기 보완 확인 완료",
+];
+
+const CUSTOM_PRESETS_STORAGE_KEY = "wk_clinic_custom_presets_v1";
+
+const ATTENDANCE_OPTIONS: AttendanceStatus[] = ["present", "late", "early_leave", "absent"];
+const HOMEWORK_OPTIONS: HomeworkStatus[] = ["done", "partial", "missing", "none"];
+const CLINIC_OPTIONS: ClinicGrade[] = ["A", "B", "C", "incomplete"];
+
+export default function AdminTodayBoardPage() {
+  const [recordDate, setRecordDate] = useState(() => getLocalTodayIso());
+  const weekLabel = useMemo(() => getWeekLabelForDate(recordDate), [recordDate]);
+  const dayInfo = useMemo(() => getClassesForDate(recordDate), [recordDate]);
+
+  const [selectedClass, setSelectedClass] = useState<string>("today");
+  const [students, setStudents] = useState<WkStudentRow[]>([]);
+  const [records, setRecords] = useState<DailyRecord[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
+  const [loading, setLoading] = useState(true);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [isAssistant, setIsAssistant] = useState(false);
 
-  const [students, setStudents] = useState<StudentRow[]>([]);
-  const [exams, setExams] = useState<ExamRow[]>([]);
-  const [submissions, setSubmissions] = useState<SubRow[]>([]);
+  // TA Tasks collapsible strip
+  const [tasksOpen, setTasksOpen] = useState(true);
   const [todayTasks, setTodayTasks] = useState<TaTaskItem[]>([]);
   const [quickTaskText, setQuickTaskText] = useState("");
-  const [addingQuickTask, setAddingQuickTask] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const todayIso = useMemo(() => getLocalTodayIso(), []);
+  const [addingTask, setAddingTask] = useState(false);
+
+  // Quick memo presets
+  const [openPreset, setOpenPreset] = useState<{
+    studentId: string;
+    category: PresetCategory;
+  } | null>(null);
+  const [customPresets, setCustomPresets] = useState<{ homework: string[]; clinic: string[] }>({
+    homework: [],
+    clinic: [],
+  });
 
   useEffect(() => {
     if (typeof document !== "undefined") {
       setIsAssistant(document.cookie.includes("admin_role_ui=assistant"));
     }
+    try {
+      const raw = window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setCustomPresets({
+          homework: Array.isArray(parsed?.homework) ? parsed.homework : [],
+          clinic: Array.isArray(parsed?.clinic) ? parsed.clinic : [],
+        });
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   useEffect(() => {
     let mounted = true;
-    async function loadDashboard() {
+    async function load() {
+      setLoading(true);
       try {
         const supabase = createClient();
-        const [{ data: stu }, { data: ex }, { data: subs }, taRes] = await Promise.all([
-          supabase.from("students").select("id, name, class_name"),
+        const [{ data: stuData }, recRes] = await Promise.all([
           supabase
-            .from("exams")
-            .select("id, title, exam_date, type, target_class, is_active, is_published")
-            .order("exam_date", { ascending: false })
-            .limit(40),
-          supabase.from("submissions").select("exam_id, percentage").gt("score", 0),
-          fetch(`/api/admin/ta-tasks?date=${todayIso}`, { cache: "no-store" }).catch(() => null),
+            .from("students")
+            .select("*")
+            .order("class_name", { ascending: true })
+            .order("name", { ascending: true }),
+          fetch("/api/admin/daily-records", { cache: "no-store" }),
         ]);
         if (!mounted) return;
-        setStudents((stu as StudentRow[]) || []);
-        setExams((ex as ExamRow[]) || []);
-        setSubmissions((subs as SubRow[]) || []);
-        if (taRes && taRes.ok) {
-          const taJson = await taRes.json();
-          setTodayTasks((taJson.tasks as TaTaskItem[]) || []);
+        setStudents((stuData as WkStudentRow[]) || []);
+        if (recRes.ok) {
+          const j = await recRes.json();
+          setRecords((j.records as DailyRecord[]) || []);
         }
       } catch {
-        // Unconfigured Supabase handled gracefully
+        // ignore
       } finally {
         if (mounted) setLoading(false);
       }
     }
-    loadDashboard();
+    load();
     return () => {
       mounted = false;
     };
   }, []);
 
-  const classCounts = useMemo(() => {
-    const map: Record<string, number> = { all: students.length };
-    for (const c of WK_CLASSES) map[c.id] = 0;
-    for (const s of students) {
-      const norm = normalizeClassName(s.class_name);
-      map[norm] = (map[norm] || 0) + 1;
+  useEffect(() => {
+    let mounted = true;
+    async function loadTasks() {
+      try {
+        const res = await fetch(`/api/admin/ta-tasks?date=${recordDate}`, {
+          cache: "no-store",
+        });
+        if (!mounted || !res.ok) return;
+        const j = await res.json();
+        setTodayTasks((j.tasks as TaTaskItem[]) || []);
+      } catch {
+        // ignore
+      }
+    }
+    loadTasks();
+    setDrafts({});
+    return () => {
+      mounted = false;
+    };
+  }, [recordDate]);
+
+  const filteredStudents = useMemo(() => {
+    return students.filter((s) => {
+      const cls = normalizeClassName(s.class_name);
+      if (selectedClass === "today") {
+        return dayInfo.classIds.length === 0 ? true : dayInfo.classIds.includes(cls);
+      }
+      if (selectedClass === "all") return true;
+      return cls === selectedClass;
+    });
+  }, [students, selectedClass, dayInfo]);
+
+  const recordByStudentId = useMemo(() => {
+    const map = new Map<string, DailyRecord>();
+    for (const r of records) {
+      if (r.record_date === recordDate) {
+        map.set(r.student_id, r);
+      }
     }
     return map;
-  }, [students]);
+  }, [records, recordDate]);
 
-  const examStatsMap = useMemo(() => {
-    const map = new Map<string, { count: number; avg: number }>();
-    const grouped = new Map<string, number[]>();
-    for (const sub of submissions) {
-      if (!sub.exam_id) continue;
-      const arr = grouped.get(sub.exam_id) || [];
-      arr.push(Number(sub.percentage) || 0);
-      grouped.set(sub.exam_id, arr);
+  function getRowDraft(studentId: string): RowDraft {
+    if (drafts[studentId]) return drafts[studentId];
+    const rec = recordByStudentId.get(studentId);
+    if (rec) {
+      return {
+        attendance: rec.attendance,
+        vocab_score: rec.vocab_score,
+        homework_status: rec.homework_status,
+        clinic_grade: rec.clinic_grade,
+        retest_date: rec.retest_date || "",
+        makeup_date: rec.makeup_date || "",
+        memo: rec.memo || "",
+      };
     }
-    for (const [id, arr] of grouped) {
-      const avg = Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10;
-      map.set(id, { count: arr.length, avg });
+    return {
+      attendance: null,
+      vocab_score: 95,
+      homework_status: "done",
+      clinic_grade: "A",
+      retest_date: "",
+      makeup_date: "",
+      memo: "",
+    };
+  }
+
+  function patchRow(studentId: string, patch: Partial<RowDraft>) {
+    const prev = getRowDraft(studentId);
+    const next: RowDraft = { ...prev, ...patch };
+    if (next.attendance === null && patch.attendance === undefined) {
+      next.attendance = "present";
     }
-    return map;
-  }, [submissions]);
+    setDrafts((d) => ({ ...d, [studentId]: next }));
+  }
 
-  const regularExams = useMemo(
-    () =>
-      exams.filter((e) => {
-        if (e.type === "homework") return false;
-        if (selectedClass !== "all" && e.target_class && e.target_class !== "all") {
-          if (normalizeClassName(e.target_class) !== selectedClass) return false;
+  const dirtyStudentIds = useMemo(() => {
+    return Object.keys(drafts).filter((id) =>
+      filteredStudents.some((s) => s.id === id)
+    );
+  }, [drafts, filteredStudents]);
+
+  async function handleAttendanceClick(stu: WkStudentRow, status: AttendanceStatus) {
+    const current = getRowDraft(stu.id);
+    const saved = recordByStudentId.get(stu.id);
+
+    // Clicking already-active attendance toggles/clears it
+    if (current.attendance === status) {
+      if (saved && !drafts[stu.id]) {
+        setSavingId(stu.id);
+        try {
+          const res = await fetch(
+            `/api/admin/daily-records?student_id=${encodeURIComponent(stu.id)}&record_date=${encodeURIComponent(recordDate)}`,
+            { method: "DELETE" }
+          );
+          if (!res.ok) {
+            toast.error("출결 해제 실패");
+            return;
+          }
+          setRecords((prev) =>
+            prev.filter((r) => !(r.student_id === stu.id && r.record_date === recordDate))
+          );
+          toast(`${stu.name} 출결 체크를 해제했습니다.`);
+        } finally {
+          setSavingId(null);
         }
-        if (searchQuery.trim() && !e.title.toLowerCase().includes(searchQuery.trim().toLowerCase())) {
-          return false;
+        return;
+      }
+      // If it was just a draft change, revert attendance to null
+      setDrafts((prev) => {
+        const next = { ...prev };
+        if (!saved) {
+          delete next[stu.id];
+        } else {
+          next[stu.id] = { ...current, attendance: null };
         }
-        return true;
-      }),
-    [exams, selectedClass, searchQuery]
-  );
+        return next;
+      });
+      return;
+    }
 
-  const homeworkItems = useMemo(
-    () =>
-      exams.filter((e) => {
-        if (e.type !== "homework") return false;
-        if (selectedClass !== "all" && e.target_class && e.target_class !== "all") {
-          if (normalizeClassName(e.target_class) !== selectedClass) return false;
+    patchRow(stu.id, { attendance: status });
+  }
+
+  async function handleSaveSingle(stu: WkStudentRow) {
+    const d = getRowDraft(stu.id);
+    if (!d.attendance) {
+      toast.error("출결 상태를 먼저 선택해 주세요.");
+      return;
+    }
+    const score = Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
+    setSavingId(stu.id);
+    try {
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_id: stu.id,
+          class_name: normalizeClassName(stu.class_name),
+          record_date: recordDate,
+          week_label: weekLabel,
+          attendance: d.attendance,
+          vocab_score: score,
+          homework_status: d.homework_status,
+          clinic_grade: d.clinic_grade,
+          retest_required: d.attendance !== "absent" && score < 90,
+          retest_date: d.retest_date || null,
+          makeup_date: d.makeup_date || null,
+          memo: d.memo,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "저장 실패");
+        return;
+      }
+      setRecords((prev) => {
+        const idx = prev.findIndex(
+          (r) => r.student_id === stu.id && r.record_date === recordDate
+        );
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = json.record;
+          return next;
         }
-        if (searchQuery.trim() && !e.title.toLowerCase().includes(searchQuery.trim().toLowerCase())) {
-          return false;
+        return [json.record, ...prev];
+      });
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[stu.id];
+        return copy;
+      });
+      toast.success(`${stu.name} 저장 완료`);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function handleBulkSave() {
+    const targets = filteredStudents.filter((s) => drafts[s.id]);
+    if (targets.length === 0) return;
+
+    const toDelete = targets.filter((s) => drafts[s.id].attendance === null);
+    const toUpsert = targets.filter((s) => drafts[s.id].attendance !== null);
+
+    setBulkSaving(true);
+    try {
+      if (toUpsert.length > 0) {
+        const items = toUpsert.map((stu) => {
+          const d = drafts[stu.id];
+          const score = Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
+          return {
+            student_id: stu.id,
+            class_name: normalizeClassName(stu.class_name),
+            record_date: recordDate,
+            week_label: weekLabel,
+            attendance: d.attendance!,
+            vocab_score: score,
+            homework_status: d.homework_status,
+            clinic_grade: d.clinic_grade,
+            retest_required: d.attendance !== "absent" && score < 90,
+            retest_date: d.retest_date || null,
+            makeup_date: d.makeup_date || null,
+            memo: d.memo,
+          };
+        });
+
+        const res = await fetch("/api/admin/daily-records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          toast.error(json.error || "일괄 저장 실패");
+          return;
         }
-        return true;
-      }),
-    [exams, selectedClass, searchQuery]
-  );
+        const savedRows = (json.records as DailyRecord[]) || [];
+        setRecords((prev) => {
+          const map = new Map<string, DailyRecord>();
+          for (const r of prev) map.set(`${r.student_id}::${r.record_date}`, r);
+          for (const r of savedRows) map.set(`${r.student_id}::${r.record_date}`, r);
+          return Array.from(map.values());
+        });
+      }
 
-  const activeClassDef = WK_CLASSES.find((c) => c.id === selectedClass);
+      if (toDelete.length > 0) {
+        await Promise.all(
+          toDelete.map((stu) =>
+            fetch(
+              `/api/admin/daily-records?student_id=${encodeURIComponent(stu.id)}&record_date=${encodeURIComponent(recordDate)}`,
+              { method: "DELETE" }
+            )
+          )
+        );
+        const delIds = new Set(toDelete.map((s) => s.id));
+        setRecords((prev) =>
+          prev.filter((r) => !(delIds.has(r.student_id) && r.record_date === recordDate))
+        );
+      }
 
-  const categories: Array<{
-    key: CategoryKey;
-    label: string;
-    countLabel: string;
-    icon: typeof FileText;
-  }> = [
-    { key: "exam", label: "정규 TEST · OMR", countLabel: `${regularExams.length + 2}건`, icon: FileText },
-    { key: "homework", label: "과제 OMR", countLabel: `${homeworkItems.length}건`, icon: ClipboardList },
-    { key: "clinic", label: "출결·클리닉", countLabel: "2개 모듈", icon: CalendarCheck },
-    { key: "materials", label: "자료·영상", countLabel: "3개 모듈", icon: Play },
-    { key: "ops", label: isAssistant ? "원생 관리" : "원생·정산", countLabel: `${students.length}명`, icon: Users },
-  ];
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        for (const s of targets) delete copy[s.id];
+        return copy;
+      });
+      toast.success(`${targets.length}명 기록을 한 번에 저장했습니다.`);
+    } finally {
+      setBulkSaving(false);
+    }
+  }
 
-  const activeCategoryLabel = categories.find((c) => c.key === activeCategory)?.label || "정규 TEST";
+  async function handleMarkAllPresent() {
+    const unchecked = filteredStudents.filter((s) => !getRowDraft(s.id).attendance);
+    if (unchecked.length === 0) {
+      toast("이미 현재 목록의 모든 학생이 출결 체크되어 있습니다.");
+      return;
+    }
+    setBulkSaving(true);
+    try {
+      const items = unchecked.map((stu) => {
+        const d = getRowDraft(stu.id);
+        return {
+          student_id: stu.id,
+          class_name: normalizeClassName(stu.class_name),
+          record_date: recordDate,
+          week_label: weekLabel,
+          attendance: "present" as AttendanceStatus,
+          vocab_score: d.vocab_score,
+          homework_status: d.homework_status,
+          clinic_grade: d.clinic_grade,
+          memo: d.memo,
+        };
+      });
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "일괄 출석 실패");
+        return;
+      }
+      const savedRows = (json.records as DailyRecord[]) || [];
+      setRecords((prev) => {
+        const map = new Map<string, DailyRecord>();
+        for (const r of prev) map.set(`${r.student_id}::${r.record_date}`, r);
+        for (const r of savedRows) map.set(`${r.student_id}::${r.record_date}`, r);
+        return Array.from(map.values());
+      });
+      toast.success(`미체크 ${unchecked.length}명 일괄 출석 완료`);
+    } finally {
+      setBulkSaving(false);
+    }
+  }
 
-  const staticModuleRows: Record<
-    "clinic" | "materials" | "ops",
-    Array<{ cls: string; title: string; date: string; pill: string; tone: "live" | "retest" | "weak"; href: string }>
-  > = {
-    clinic: [
-      {
-        cls: "출결",
-        title: "오늘 출결 체크 (출석 · 지각 · 결석 · 조퇴 1클릭)",
-        date: "당월 누적",
-        pill: "실시간 집계",
-        tone: "live",
-        href: "/admin/attendance",
-      },
-      {
-        cls: "클리닉",
-        title: "단어 100점(90↓ 자동 재시) · 클리닉 A/B/C · 주간 피드백",
-        date: "주간 운영",
-        pill: "재시 자동분류",
-        tone: "retest",
-        href: "/admin/clinic",
-      },
-    ],
-    materials: [
-      {
-        cls: "자료실",
-        title: "교하1 · 심학1 · 심학2 · 심학3 반별 학습 자료 배포",
-        date: "반별 공개",
-        pill: "자료",
-        tone: "live",
-        href: "/admin/resources",
-      },
-      {
-        cls: "영상",
-        title: "수업 복습 영상 · 결석 보강 YouTube 강의 관리",
-        date: "복습 보강",
-        pill: "복습 영상",
-        tone: "live",
-        href: "/admin/lecture",
-      },
-      {
-        cls: "공지",
-        title: "실시간 공지사항 · 상단 고정 알림 작성",
-        date: "전체 공지",
-        pill: "공지",
-        tone: "live",
-        href: "/admin/notice",
-      },
-    ],
-    ops: [
-      {
-        cls: "등록",
-        title: "원생 3초 일괄 등록 · 연락처(.vcf) · Step 4~6 온보딩",
-        date: "신규 원생",
-        pill: "온보딩",
-        tone: "live",
-        href: "/admin/onboarding",
-      },
-      {
-        cls: "원생",
-        title: `전체 재원생 목록 · 반 이동 · 학번 코드 관리 (${students.length}명)`,
-        date: "재원생 DB",
-        pill: `${students.length}명`,
-        tone: "live",
-        href: "/admin/students",
-      },
-      ...(isAssistant
-        ? []
-        : [
-            {
-              cls: "정산",
-              title: "비율제 매출 · 수강료 × 정산 비율 × 3.3% 세후 실수령",
-              date: "월간 정산",
-              pill: "시뮬레이터",
-              tone: "retest" as const,
-              href: "/admin/finance",
-            },
-          ]),
-    ],
-  };
+  function toggleMemoPhrase(studentId: string, phrase: string) {
+    const prev = getRowDraft(studentId).memo.trim();
+    const parts = prev
+      ? prev
+          .split(" / ")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    const exists = parts.includes(phrase);
+    const nextParts = exists ? parts.filter((p) => p !== phrase) : [...parts, phrase];
+    patchRow(studentId, { memo: nextParts.join(" / ") });
+  }
 
-  const workflows = [
-    {
-      index: "01",
-      metric: "오늘 4개 반",
-      title: "출결 체크",
-      footer: "출석·지각·결석 1클릭 · 당월 누적",
-      href: "/admin/attendance",
-    },
-    {
-      index: "02",
-      metric: "90점↓ 재시",
-      title: "단어·클리닉·재시험·피드백",
-      footer: "클리닉 A/B/C · 학부모 피드백",
-      href: "/admin/clinic",
-    },
-    {
-      index: "03",
-      metric: "실시간 OMR",
-      title: "웹 OMR · 문항별 오답률 TOP",
-      footer: "마더텅 고2 미니모고 1회 · ANTIFREEZE VOL.1",
-      href: "/admin/omr",
-    },
-    {
-      index: "04",
-      metric: `${students.length}명`,
-      title: "원생 등록·연락처(.vcf)·온보딩",
-      footer: "교하1 · 심학1 · 심학2 · 심학3",
-      href: "/admin/onboarding",
-    },
-    {
-      index: "05",
-      metric: "반별 배포",
-      title: "반별 자료·복습 영상·공지",
-      footer: "자료실 · 복습 영상 · 공지사항",
-      href: "/admin/resources",
-    },
-    ...(isAssistant
-      ? []
-      : [
-          {
-            index: "06",
-            metric: "비율제 3.3%",
-            title: "비율제 매출·정산",
-            footer: "반별 원생 × 수강료 실수령 시뮬레이터",
-            href: "/admin/finance",
-          },
-        ]),
-  ];
-
-  const currentListCount =
-    activeCategory === "exam"
-      ? regularExams.length
-      : activeCategory === "homework"
-      ? homeworkItems.length
-      : staticModuleRows[activeCategory].length;
-
-  async function handleToggleTodayTask(task: TaTaskItem) {
+  async function toggleTaTask(task: TaTaskItem) {
     const nextDone = !task.is_done;
     setTodayTasks((prev) =>
       prev.map((t) => (t.id === task.id ? { ...t, is_done: nextDone } : t))
@@ -355,26 +491,29 @@ export default function AdminPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: task.id, is_done: nextDone }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.task) {
-        setTodayTasks((prev) => prev.map((t) => (t.id === task.id ? json.task : t)));
-      }
+    if (!res.ok) {
+      setTodayTasks((prev) =>
+        prev.map((t) => (t.id === task.id ? { ...t, is_done: !nextDone } : t))
+      );
+      toast.error("업무 상태 변경 실패");
     }
   }
 
-  async function handleQuickAddTodayTask(e: React.FormEvent) {
+  async function handleQuickAddTask(e: React.FormEvent) {
     e.preventDefault();
     const title = quickTaskText.trim();
     if (!title) return;
-    setAddingQuickTask(true);
+    setAddingTask(true);
     try {
       const res = await fetch("/api/admin/ta-tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          task_date: todayIso,
-          class_name: selectedClass === "all" ? "전체" : selectedClass,
+          task_date: recordDate,
+          class_name:
+            selectedClass === "today" || selectedClass === "all"
+              ? "전체"
+              : selectedClass,
           title,
           priority: "normal",
         }),
@@ -384,466 +523,687 @@ export default function AdminPage() {
         toast.error(json.error || "등록 실패");
         return;
       }
-      if (json.task) {
-        setTodayTasks((prev) => [...prev, json.task]);
-        setQuickTaskText("");
-        toast.success("오늘의 조교 업무에 등록했습니다.");
-      }
+      setTodayTasks((prev) => [...prev, json.task]);
+      setQuickTaskText("");
+      toast.success("조교 업무를 추가했습니다.");
     } finally {
-      setAddingQuickTask(false);
+      setAddingTask(false);
     }
   }
 
-  const todayDoneCount = todayTasks.filter((t) => t.is_done).length;
+  // Summary metrics for current filtered students
+  const summary = useMemo(() => {
+    let checked = 0;
+    let retest = 0;
+    let needsCare = 0;
+    let feedbackSent = 0;
+    for (const s of filteredStudents) {
+      const rec = recordByStudentId.get(s.id);
+      if (rec) {
+        checked += 1;
+        if (rec.retest_required && !rec.retest_completed) retest += 1;
+        if (
+          rec.homework_status === "partial" ||
+          rec.homework_status === "missing" ||
+          rec.clinic_grade === "C" ||
+          rec.clinic_grade === "incomplete" ||
+          rec.attendance === "absent"
+        ) {
+          needsCare += 1;
+        }
+        if (rec.feedback_sent) feedbackSent += 1;
+      }
+    }
+    return {
+      total: filteredStudents.length,
+      checked,
+      retest,
+      needsCare,
+      feedbackSent,
+    };
+  }, [filteredStudents, recordByStudentId]);
+
+  const doneTaskCount = todayTasks.filter((t) => t.is_done).length;
 
   return (
-    <main>
-      {/* ── Class Filter Bar (1:1 Juice AI) ── */}
-      <div className="px-5 sm:px-8 py-3.5 border-b border-[#EEEEEE] flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="반 필터">
-          <button
-            type="button"
-            onClick={() => setSelectedClass("all")}
-            className={`inline-flex items-center gap-1.5 text-[13px] font-medium px-3 py-1.5 border transition-colors wk-nums ${
-              selectedClass === "all"
-                ? "bg-[#111113] border-[#111113] text-white"
-                : "bg-white border-[#D4D6DC] text-[#08090A] hover:border-[#666666] hover:bg-[#F4F5F7]"
-            }`}
-          >
-            <span>전체</span>
-            <span className={`text-[11px] ${selectedClass === "all" ? "text-white/75" : "text-[#888888]"}`}>
-              {classCounts.all}
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+      {/* ── Top Date & Class Selector + Quick Action Bar ── */}
+      <section className="bg-white border border-[#E4E4E7] rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-[19px] sm:text-[21px] font-black text-[#111113] tracking-tight">
+                {formatKoreanShortDate(recordDate)} 오늘의 수업 통합 보드
+              </h1>
+              <span className="px-2 py-0.5 rounded-full bg-[#111113] text-white text-[11px] font-bold">
+                {dayInfo.classIds.length > 0
+                  ? `${dayInfo.dayLabel}요일 수업: ${dayInfo.classIds.join(" · ")}`
+                  : `${dayInfo.dayLabel}요일 정규 수업 없음`}
+              </span>
+            </div>
+            <p className="text-[12.5px] text-[#71717A] mt-1">
+              출결 · 단어 점수 · 이전 수업 과제 · 클리닉 등급 · 메모를 한 화면에서 입력하고 한 번에 저장하세요.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAFAFB] border border-[#E4E4E7] rounded-xl text-[12.5px] font-bold text-[#111113]">
+              <Calendar className="w-3.5 h-3.5 text-[#71717A]" />
+              <input
+                type="date"
+                value={recordDate}
+                onChange={(e) => setRecordDate(e.target.value)}
+                className="bg-transparent outline-none text-[12.5px] font-bold cursor-pointer"
+              />
+            </label>
+            <Link
+              href="/admin/vocab-print"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113] transition-colors"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              단어시험 출력
+            </Link>
+            <Link
+              href="/admin/vocab-check"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113] transition-colors"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              단어 QR 집계
+            </Link>
+            <Link
+              href="/admin/omr"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113] transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              실시간 OMR
+            </Link>
+            <Link
+              href="/admin/clinic?tab=feedback"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111113] hover:bg-[#27272A] text-white text-[12px] font-bold transition-colors"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              학부모 피드백 발송 ({summary.feedbackSent}/{summary.total})
+            </Link>
+          </div>
+        </div>
+
+        {/* Class Filter Pills + Summary Chips */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#F1F1F4]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedClass("today")}
+              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
+                selectedClass === "today"
+                  ? "bg-[#111113] text-white"
+                  : "bg-[#F4F4F5] text-[#52525B] hover:text-[#111113]"
+              }`}
+            >
+              오늘 수업 반 ({dayInfo.classIds.length > 0 ? dayInfo.classIds.join("·") : "전체"})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedClass("all")}
+              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
+                selectedClass === "all"
+                  ? "bg-[#111113] text-white"
+                  : "bg-[#F4F4F5] text-[#52525B] hover:text-[#111113]"
+              }`}
+            >
+              전체 ({students.length})
+            </button>
+            {WK_CLASSES.map((c) => {
+              const count = students.filter(
+                (s) => normalizeClassName(s.class_name) === c.id
+              ).length;
+              const isTodayClass = dayInfo.classIds.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedClass(c.id)}
+                  className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
+                    selectedClass === c.id
+                      ? "bg-[#111113] text-white"
+                      : "bg-white border border-[#E4E4E7] text-[#3F3F46] hover:border-[#111113]"
+                  }`}
+                >
+                  {c.id} ({count}){isTodayClass ? " · 오늘" : ""}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-[#F4F4F5] text-[#111113]">
+              출결 {summary.checked}/{summary.total}명
             </span>
-          </button>
-
-          {WK_CLASSES.map((cls) => {
-            const active = selectedClass === cls.id;
-            return (
-              <button
-                key={cls.id}
-                type="button"
-                onClick={() => setSelectedClass(cls.id)}
-                className={`inline-flex items-center gap-1.5 text-[13px] font-medium px-3 py-1.5 border transition-colors wk-nums ${
-                  active
-                    ? "bg-[#111113] border-[#111113] text-white"
-                    : "bg-white border-[#D4D6DC] text-[#08090A] hover:border-[#666666] hover:bg-[#F4F5F7]"
-                }`}
-              >
-                <span>{cls.id}</span>
-                <span className={`text-[11px] ${active ? "text-white/75" : "text-[#888888]"}`}>
-                  {classCounts[cls.id] ?? 0}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="text-[12px] text-[#666666] wk-nums">
-          {activeClassDef
-            ? `${activeClassDef.label} · ${activeClassDef.schedule}`
-            : "교하1 수·토 · 심학1 화·목 · 심학2 월·수 · 심학3 화·토"}
-        </div>
-      </div>
-
-      {/* ── Section 0: Today's TA Task Checklist (Always visible at top for TA & Teacher) ── */}
-      <section className="px-5 sm:px-8 py-6 border-b border-[#EEEEEE] bg-[#FAFAFB]">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-          <div className="flex items-center gap-2">
-            <ListChecks className="w-4 h-4 text-[#111113]" />
-            <h2 className="text-[15px] font-black text-[#111113] tracking-tight">
-              오늘의 조교 업무 ({formatKoreanShortDate(todayIso)})
-            </h2>
-            <span className="px-2 py-0.5 bg-[#111113] text-white text-[11px] font-bold wk-nums">
-              {todayDoneCount}/{todayTasks.length} 완료
+            <Link
+              href="/admin/clinic?tab=retest"
+              className={`px-2.5 py-1 rounded-lg ${
+                summary.retest > 0
+                  ? "bg-amber-50 text-amber-800 border border-amber-200"
+                  : "bg-[#F4F4F5] text-[#71717A]"
+              }`}
+            >
+              단어 재시 {summary.retest}명
+            </Link>
+            <span
+              className={`px-2.5 py-1 rounded-lg ${
+                summary.needsCare > 0
+                  ? "bg-rose-50 text-rose-700 border border-rose-200"
+                  : "bg-[#F4F4F5] text-[#71717A]"
+              }`}
+            >
+              미흡·보충 {summary.needsCare}명
             </span>
           </div>
+        </div>
+      </section>
+
+      {/* ── Collapsible Today TA Tasks Strip ── */}
+      <section className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
+        <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 bg-[#FAFAFB] border-b border-[#F1F1F4]">
+          <button
+            type="button"
+            onClick={() => setTasksOpen((o) => !o)}
+            className="flex items-center gap-2 text-[13px] font-black text-[#111113] cursor-pointer"
+          >
+            <ListChecks className="w-4 h-4" />
+            <span>오늘의 조교 업무 체크리스트</span>
+            <span className="px-2 py-0.5 rounded-full bg-[#111113] text-white text-[10.5px] font-bold">
+              {doneTaskCount}/{todayTasks.length} 완료
+            </span>
+            {tasksOpen ? (
+              <ChevronUp className="w-4 h-4 text-[#71717A]" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-[#71717A]" />
+            )}
+          </button>
           <Link
             href="/admin/ta-tasks"
-            className="text-[12px] font-bold text-[#111113] border border-[#111113] bg-white px-3 py-1 hover:bg-[#111113] hover:text-white transition-colors"
+            className="text-[12px] font-bold text-[#52525B] hover:text-[#111113]"
           >
-            {isAssistant ? "업무 보드 전체 보기 →" : "날짜별 업무 작성 · 관리 →"}
+            전체 관리 →
           </Link>
         </div>
 
-        {todayTasks.length === 0 ? (
-          <p className="text-[12.5px] text-[#71717A] py-2">
-            {isAssistant
-              ? "오늘 등록된 별도 지시 업무가 없습니다. 기본 클리닉 5단계 루틴을 진행해 주세요."
-              : "오늘 등록된 조교 업무가 없습니다. 아래에서 바로 1줄 추가하거나 [날짜별 업무 작성·관리]에서 미리 등록해 두세요."}
-          </p>
-        ) : (
-          <div className="bg-white border border-[#E4E4E7] divide-y divide-[#EEEEEE]">
-            {todayTasks.map((task) => (
-              <button
-                key={task.id}
-                type="button"
-                onClick={() => handleToggleTodayTask(task)}
-                className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
-                  task.is_done ? "bg-[#FAFAFB]" : "hover:bg-[#F7F7F8]"
-                }`}
-              >
-                {task.is_done ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#166534] shrink-0 mt-0.5" />
-                ) : (
-                  <Circle className="w-4 h-4 text-[#A1A1AA] shrink-0 mt-0.5" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-1.5 py-0.5 bg-[#F4F4F5] text-[#3F3F46] text-[10.5px] font-bold">
-                      {task.class_name}
-                    </span>
-                    {task.priority === "high" && !task.is_done && (
-                      <span className="px-1.5 py-0.5 bg-[#FCF2F1] text-[#DC2626] text-[10.5px] font-black">
-                        중요
-                      </span>
+        {tasksOpen && (
+          <div className="p-4 sm:px-5 space-y-3">
+            {todayTasks.length === 0 ? (
+              <p className="text-[12.5px] text-[#71717A]">
+                {formatKoreanShortDate(recordDate)}에 등록된 조교 업무가 아직 없습니다.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {todayTasks.map((task) => (
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => toggleTaTask(task)}
+                    className={`flex items-start gap-2.5 text-left px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
+                      task.is_done
+                        ? "bg-[#FAFAFB] border-[#E4E4E7] text-[#A1A1AA] line-through"
+                        : task.priority === "high"
+                          ? "bg-amber-50/70 border-amber-200 text-[#111113] hover:bg-amber-50"
+                          : "bg-white border-[#E4E4E7] text-[#111113] hover:border-[#111113]"
+                    }`}
+                  >
+                    {task.is_done ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <Circle className="w-4 h-4 text-[#A1A1AA] shrink-0 mt-0.5" />
                     )}
-                    <span
-                      className={`text-[13.5px] font-bold ${
-                        task.is_done ? "line-through text-[#A1A1AA]" : "text-[#111113]"
-                      }`}
-                    >
-                      {task.title}
-                    </span>
-                  </div>
-                  {task.note && (
-                    <p className="text-[11.5px] text-[#71717A] mt-0.5">· {task.note}</p>
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#52525B] no-underline">
+                          {task.class_name}
+                        </span>
+                        {task.priority === "high" && !task.is_done && (
+                          <span className="text-[10px] font-black text-amber-800">긴급</span>
+                        )}
+                        <span className="text-[12.5px] font-bold truncate">
+                          {task.title}
+                        </span>
+                      </div>
+                      {task.note && (
+                        <p className="text-[11px] text-[#71717A] mt-0.5 truncate no-underline">
+                          {task.note}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
 
-        {!isAssistant && (
-          <form onSubmit={handleQuickAddTodayTask} className="mt-3 flex gap-2">
-            <input
-              type="text"
-              value={quickTaskText}
-              onChange={(e) => setQuickTaskText(e.target.value)}
-              placeholder={`오늘(${formatKoreanShortDate(todayIso)}) 조교 업무 1줄 빠른 추가 (대상 반: ${
-                selectedClass === "all" ? "전체" : selectedClass
-              })`}
-              className="flex-1 px-3 py-2 bg-white border border-[#D4D6DC] text-[12.5px] focus:outline-none focus:border-[#111113]"
-            />
-            <button
-              type="submit"
-              disabled={addingQuickTask || !quickTaskText.trim()}
-              className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#111113] text-white text-[12px] font-bold disabled:opacity-50 cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              추가
-            </button>
-          </form>
-        )}
-      </section>
-
-      {/* ── Section 1: Test & Operations Archive (Hairline Category Strip + List) ── */}
-      <section className="px-5 sm:px-8 py-8 border-b border-[#EEEEEE]">
-        <div className="flex items-baseline justify-between gap-4 mb-5 flex-wrap">
-          <h2 className="ja-section-title">시험 및 운영 아카이브</h2>
-          <span className="text-[12px] text-[#666666] wk-nums">
-            {activeCategoryLabel} · {selectedClass === "all" ? `전체 ${students.length}명` : `${selectedClass} ${classCounts[selectedClass] ?? 0}명`}
-          </span>
-        </div>
-
-        {/* 5-Column Hairline Category Strip (NO rounded boxes, 1px rules only) */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 border-t border-b border-[#EEEEEE] mb-5">
-          {categories.map((cat) => {
-            const Icon = cat.icon;
-            const active = activeCategory === cat.key;
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setActiveCategory(cat.key)}
-                className={`flex flex-col justify-between gap-6 px-5 py-4.5 text-left border-r border-b lg:border-b-0 border-[#EEEEEE] last:border-r-0 transition-colors ${
-                  active
-                    ? "bg-[#111113] text-white"
-                    : "bg-white text-[#08090A] hover:bg-[#F4F5F7]"
-                }`}
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[13px] font-semibold">{cat.label}</span>
-                  <span className={`text-[11px] wk-nums ${active ? "text-white/70" : "text-[#888888]"}`}>
-                    {cat.countLabel}
-                  </span>
-                </div>
-                <Icon className="w-5 h-5 opacity-85" strokeWidth={1.5} />
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Hairline Search Toolbar */}
-        <div className="flex items-center justify-between gap-4 mb-3 flex-wrap">
-          <label className="flex items-center gap-2 border-b border-[#D4D6DC] focus-within:border-[#08090A] py-1.5 w-full sm:w-[300px] transition-colors">
-            <Search className="w-4 h-4 text-[#888888] shrink-0" strokeWidth={1.75} />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="시험명 또는 반 검색"
-              className="w-full text-[13px] text-[#08090A] placeholder:text-[#888888] bg-transparent border-none outline-none"
-            />
-          </label>
-          <div className="flex items-center gap-4">
-            <span className="text-[12px] text-[#666666] wk-nums">{currentListCount}건 표시</span>
-            {(activeCategory === "exam" || activeCategory === "homework") && (
-              <Link
-                href={activeCategory === "exam" ? "/admin/exams/new" : "/admin/homework/new"}
-                className="text-[12px] font-medium text-[#08090A] underline underline-offset-4 hover:opacity-70"
-              >
-                ＋ 새로 등록
-              </Link>
+            {!isAssistant && (
+              <form onSubmit={handleQuickAddTask} className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={quickTaskText}
+                  onChange={(e) => setQuickTaskText(e.target.value)}
+                  placeholder="오늘 조교 업무 빠른 추가 (예: 심학2 마더텅 2회 OMR 수거 및 미응시자 확인)"
+                  className="flex-1 px-3 py-2 rounded-xl border border-[#E4E4E7] text-[12.5px] bg-[#FAFAFB] focus:bg-white focus:border-[#111113] outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={addingTask || !quickTaskText.trim()}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#111113] text-white text-[12px] font-bold disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  추가
+                </button>
+              </form>
             )}
           </div>
+        )}
+      </section>
+
+      {/* ── Main Unified Single-Sheet Class Table ── */}
+      <section className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#E4E4E7] flex flex-wrap items-center justify-between gap-3 bg-white">
+          <div className="flex items-center gap-2">
+            <ClipboardCheck className="w-4 h-4 text-[#111113]" />
+            <h2 className="text-[14.5px] font-black text-[#111113]">
+              학생별 출결 · 단어 · 이전 수업 과제 · 클리닉 통합 입력 ({filteredStudents.length}명)
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleMarkAllPresent}
+              disabled={bulkSaving || filteredStudents.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#D4D4D8] hover:border-[#111113] text-[12px] font-bold text-[#111113] bg-white disabled:opacity-40 cursor-pointer transition-colors"
+            >
+              <Users className="w-3.5 h-3.5" />
+              미체크 전원 출석
+            </button>
+            <button
+              type="button"
+              onClick={handleBulkSave}
+              disabled={bulkSaving || dirtyStudentIds.length === 0}
+              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-[12.5px] font-black transition-all cursor-pointer ${
+                dirtyStudentIds.length > 0
+                  ? "bg-[#111113] hover:bg-[#27272A] text-white shadow-sm"
+                  : "bg-[#F4F4F5] text-[#A1A1AA] cursor-not-allowed"
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+              {bulkSaving
+                ? "저장 중..."
+                : dirtyStudentIds.length > 0
+                  ? `변경사항 전체 일괄 저장 (${dirtyStudentIds.length}명)`
+                  : "저장됨"}
+            </button>
+          </div>
         </div>
 
-        {/* Hairline Tabular List */}
-        <div className="w-full border-t border-[#EEEEEE]">
-          {activeCategory === "exam" && (
-            <>
-              <div className="grid grid-cols-[64px_1fr_auto] sm:grid-cols-[76px_1fr_140px_64px] items-center gap-3 sm:gap-4 px-2 py-3.5 border-b border-[#EEEEEE] bg-[#FAFAFB] hover:bg-[#F4F5F7] transition-colors group">
-                <span className="text-[11px] font-bold text-[#111113]">심학2</span>
-                <div className="flex items-baseline gap-2.5 min-w-0">
-                  <span className="text-[14px] font-bold text-[#08090A] truncate">
-                    [무로그인 웹 OMR] 마더텅 고2 미니모고 1회차 (12문항)
-                  </span>
-                  <span className="text-[11px] text-[#888888] shrink-0 wk-nums">
-                    LIVE OMR
-                  </span>
-                </div>
-                <div className="flex justify-start">
-                  <span className="inline-flex items-center text-[11px] font-semibold px-2.5 py-1 wk-chip-live">
-                    오답률 실시간 집계
-                  </span>
-                </div>
-                <Link
-                  href="/admin/omr"
-                  className="hidden sm:block text-[12px] font-bold text-[#08090A] text-right"
-                >
-                  열기
-                </Link>
-              </div>
-              <div className="grid grid-cols-[64px_1fr_auto] sm:grid-cols-[76px_1fr_140px_64px] items-center gap-3 sm:gap-4 px-2 py-3.5 border-b border-[#EEEEEE] bg-[#FAFAFB] hover:bg-[#F4F5F7] transition-colors group">
-                <span className="text-[11px] font-bold text-[#111113]">고1</span>
-                <div className="flex items-baseline gap-2.5 min-w-0">
-                  <span className="text-[14px] font-bold text-[#08090A] truncate">
-                    [무로그인 웹 OMR] ANTIFREEZE! VOL. 1 (80문항 · DAY 01~08)
-                  </span>
-                  <span className="text-[11px] text-[#888888] shrink-0 wk-nums">
-                    LIVE OMR
-                  </span>
-                </div>
-                <div className="flex justify-start">
-                  <span className="inline-flex items-center text-[11px] font-semibold px-2.5 py-1 wk-chip-live">
-                    DAY 필터 지원
-                  </span>
-                </div>
-                <Link
-                  href="/admin/omr"
-                  className="hidden sm:block text-[12px] font-bold text-[#08090A] text-right"
-                >
-                  열기
-                </Link>
-              </div>
-              {loading ? (
-                <div className="py-8 text-center text-[13px] text-[#666666] border-b border-[#EEEEEE]">
-                  데이터를 불러오는 중입니다...
-                </div>
-              ) : regularExams.length === 0 ? (
-                <div className="py-10 text-center text-[13px] text-[#666666] border-b border-[#EEEEEE] space-y-3">
-                  <p>조건에 맞는 정규 시험이 없습니다.</p>
-                  <Link
-                    href="/admin/exams/new"
-                    className="inline-flex items-center px-3.5 py-1.5 bg-[#111113] text-white text-[12px] font-medium"
-                  >
-                    ＋ 첫 시험 만들기
-                  </Link>
-                </div>
-              ) : (
-                regularExams.slice(0, 8).map((ex) => {
-                  const st = examStatsMap.get(ex.id);
-                  const tone = st ? (st.avg >= 80 ? "wk-chip-live" : st.avg >= 65 ? "wk-chip-amber" : "wk-chip-rose") : "wk-chip-neutral";
-                  return (
-                    <div
-                      key={ex.id}
-                      className="grid grid-cols-[64px_1fr_auto] sm:grid-cols-[76px_1fr_140px_64px] items-center gap-3 sm:gap-4 px-2 py-3.5 border-b border-[#EEEEEE] hover:bg-[#F4F5F7] transition-colors group"
-                    >
-                      <span className="text-[11px] font-semibold text-[#333333]">
-                        {ex.target_class && ex.target_class !== "all" ? ex.target_class : "전체"}
-                      </span>
-                      <div className="flex items-baseline gap-2.5 min-w-0">
-                        <span className="text-[14px] font-medium text-[#08090A] truncate">
-                          {ex.title}
-                        </span>
-                        <span className="text-[11px] text-[#888888] shrink-0 wk-nums">
-                          {ex.exam_date?.slice(5) || ""}
-                        </span>
-                      </div>
-                      <div className="flex justify-start">
-                        <span className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-1 wk-nums ${tone}`}>
-                          {st ? `평균 ${st.avg}점 (${st.count}명)` : ex.is_active ? "진행 중" : "채점 대기"}
-                        </span>
-                      </div>
-                      <Link
-                        href={`/admin/results/${ex.id}`}
-                        className="hidden sm:block text-[12px] font-medium text-[#666666] group-hover:text-[#08090A] text-right transition-colors"
-                      >
-                        열기
-                      </Link>
-                    </div>
-                  );
-                })
-              )}
-            </>
-          )}
+        {loading ? (
+          <div className="p-10 text-center text-[13px] text-[#71717A]">
+            학생 명단과 오늘 수업 기록을 불러오는 중...
+          </div>
+        ) : filteredStudents.length === 0 ? (
+          <div className="p-10 text-center text-[13px] text-[#71717A]">
+            선택한 반에 등록된 학생이 없습니다.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#F1F1F4]">
+            {filteredStudents.map((stu) => {
+              const cls = normalizeClassName(stu.class_name);
+              const saved = recordByStudentId.get(stu.id);
+              const d = getRowDraft(stu.id);
+              const isDirty = Boolean(drafts[stu.id]);
+              const isRetestNeeded = d.attendance !== "absent" && Number(d.vocab_score) < 90;
+              const isMakeupNeeded =
+                d.clinic_grade === "incomplete" ||
+                d.clinic_grade === "C" ||
+                d.attendance === "absent";
+              const isPresetOpenHere = openPreset?.studentId === stu.id;
 
-          {activeCategory === "homework" && (
-            <>
-              {homeworkItems.length === 0 ? (
-                <div className="py-10 text-center text-[13px] text-[#666666] border-b border-[#EEEEEE] space-y-3">
-                  <p>등록된 과제 OMR이 없습니다.</p>
-                  <Link
-                    href="/admin/homework"
-                    className="inline-flex items-center px-3.5 py-1.5 bg-[#111113] text-white text-[12px] font-medium"
-                  >
-                    과제 관리 열기
-                  </Link>
-                </div>
-              ) : (
-                homeworkItems.slice(0, 8).map((hw) => {
-                  const st = examStatsMap.get(hw.id);
-                  return (
-                    <div
-                      key={hw.id}
-                      className="grid grid-cols-[64px_1fr_auto] sm:grid-cols-[76px_1fr_140px_64px] items-center gap-3 sm:gap-4 px-2 py-3.5 border-b border-[#EEEEEE] hover:bg-[#F4F5F7] transition-colors group"
-                    >
-                      <span className="text-[11px] font-semibold text-[#333333]">과제</span>
-                      <div className="flex items-baseline gap-2.5 min-w-0">
-                        <span className="text-[14px] font-medium text-[#08090A] truncate">
-                          {hw.title}
-                        </span>
-                        <span className="text-[11px] text-[#888888] shrink-0 wk-nums">
-                          {hw.exam_date?.slice(5) || ""}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="inline-flex items-center text-[11px] font-semibold px-2.5 py-1 wk-chip-live wk-nums">
-                          {st ? `평균 ${st.avg}점 (${st.count}명)` : "과제 OPEN"}
-                        </span>
-                      </div>
-                      <Link
-                        href={`/admin/homework/${hw.id}`}
-                        className="hidden sm:block text-[12px] font-medium text-[#666666] group-hover:text-[#08090A] text-right"
-                      >
-                        열기
-                      </Link>
-                    </div>
-                  );
-                })
-              )}
-            </>
-          )}
-
-          {(activeCategory === "clinic" ||
-            activeCategory === "materials" ||
-            activeCategory === "ops") &&
-            staticModuleRows[activeCategory].map((row) => {
-              const toneClass =
-                row.tone === "live"
-                  ? "wk-chip-live"
-                  : row.tone === "retest"
-                  ? "wk-chip-amber"
-                  : "wk-chip-rose";
               return (
-                <Link
-                  key={row.href}
-                  href={row.href}
-                  className="grid grid-cols-[64px_1fr_auto] sm:grid-cols-[76px_1fr_140px_64px] items-center gap-3 sm:gap-4 px-2 py-3.5 border-b border-[#EEEEEE] hover:bg-[#F4F5F7] transition-colors group"
+                <div
+                  key={stu.id}
+                  className={`p-4 sm:px-5 transition-colors ${
+                    isDirty ? "bg-amber-50/40" : "bg-white hover:bg-[#FAFAFB]/70"
+                  }`}
                 >
-                  <span className="text-[11px] font-semibold text-[#333333]">{row.cls}</span>
-                  <div className="flex items-baseline gap-2.5 min-w-0">
-                    <span className="text-[14px] font-medium text-[#08090A] truncate">
-                      {row.title}
-                    </span>
-                    <span className="text-[11px] text-[#888888] shrink-0">{row.date}</span>
+                  <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+                    {/* Student identity */}
+                    <div className="flex items-center justify-between xl:w-[148px] shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-2 py-0.5 rounded-md bg-[#F4F4F5] text-[#3F3F46] text-[11px] font-bold shrink-0">
+                          {cls}
+                        </span>
+                        <span className="text-[14px] font-black text-[#111113] truncate">
+                          {stu.name}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {isDirty ? (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black">
+                            수정됨
+                          </span>
+                        ) : saved ? (
+                          <span className="inline-flex items-center gap-0.5 text-[10.5px] font-bold text-emerald-700">
+                            <Check className="w-3 h-3" /> 저장
+                          </span>
+                        ) : (
+                          <span className="text-[10.5px] font-semibold text-[#A1A1AA]">
+                            미체크
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Controls row */}
+                    <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+                      {/* 1. Attendance 4-pill */}
+                      <div className="lg:col-span-3 flex items-center gap-1">
+                        {ATTENDANCE_OPTIONS.map((st) => {
+                          const meta = ATTENDANCE_META[st];
+                          const active = d.attendance === st;
+                          return (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => handleAttendanceClick(stu, st)}
+                              title={active ? "다시 누르면 체크 해제" : meta.label}
+                              className={`flex-1 py-1.5 rounded-lg text-[11.5px] font-bold border transition-all cursor-pointer ${
+                                active
+                                  ? st === "present"
+                                    ? "bg-emerald-600 text-white border-emerald-600"
+                                    : st === "late"
+                                      ? "bg-amber-500 text-white border-amber-500"
+                                      : st === "early_leave"
+                                        ? "bg-sky-600 text-white border-sky-600"
+                                        : "bg-rose-600 text-white border-rose-600"
+                                  : "bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#111113]"
+                              }`}
+                            >
+                              {meta.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* 2. Vocab score */}
+                      <div className="lg:col-span-2 flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-[#71717A] shrink-0">단어</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={d.vocab_score}
+                          onChange={(e) =>
+                            patchRow(stu.id, { vocab_score: Number(e.target.value) })
+                          }
+                          className={`w-16 px-2 py-1.5 rounded-lg border text-center text-[12.5px] font-black outline-none ${
+                            isRetestNeeded
+                              ? "border-amber-400 bg-amber-50 text-amber-800"
+                              : "border-[#E4E4E7] bg-white text-[#111113] focus:border-[#111113]"
+                          }`}
+                        />
+                        <span className="text-[11px] font-bold text-[#71717A]">점</span>
+                        {isRetestNeeded && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black shrink-0">
+                            재시
+                          </span>
+                        )}
+                      </div>
+
+                      {/* 3. Previous Homework */}
+                      <div className="lg:col-span-3 flex items-center gap-1">
+                        <span className="text-[11px] font-bold text-[#71717A] mr-0.5 shrink-0">
+                          과제
+                        </span>
+                        {HOMEWORK_OPTIONS.map((hw) => {
+                          const active = d.homework_status === hw;
+                          return (
+                            <button
+                              key={hw}
+                              type="button"
+                              onClick={() => patchRow(stu.id, { homework_status: hw })}
+                              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                active
+                                  ? hw === "done"
+                                    ? "bg-[#111113] text-white border-[#111113]"
+                                    : hw === "none"
+                                      ? "bg-[#52525B] text-white border-[#52525B]"
+                                      : "bg-rose-600 text-white border-rose-600"
+                                  : "bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#111113]"
+                              }`}
+                            >
+                              {HOMEWORK_META[hw].label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* 4. Clinic Grade */}
+                      <div className="lg:col-span-3 flex items-center gap-1">
+                        <span className="text-[11px] font-bold text-[#71717A] mr-0.5 shrink-0">
+                          클리닉
+                        </span>
+                        {CLINIC_OPTIONS.map((gr) => {
+                          const active = d.clinic_grade === gr;
+                          const short = gr === "incomplete" ? "미완" : gr;
+                          return (
+                            <button
+                              key={gr}
+                              type="button"
+                              onClick={() => patchRow(stu.id, { clinic_grade: gr })}
+                              title={CLINIC_GRADE_META[gr].label}
+                              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                active
+                                  ? gr === "A"
+                                    ? "bg-emerald-600 text-white border-emerald-600"
+                                    : gr === "B"
+                                      ? "bg-[#111113] text-white border-[#111113]"
+                                      : "bg-rose-600 text-white border-rose-600"
+                                  : "bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#111113]"
+                              }`}
+                            >
+                              {short}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* 5. Single row save button */}
+                      <div className="lg:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveSingle(stu)}
+                          disabled={savingId === stu.id || !isDirty}
+                          className={`px-3 py-1.5 rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer ${
+                            isDirty
+                              ? "bg-[#111113] text-white hover:bg-[#27272A]"
+                              : "bg-[#F4F4F5] text-[#A1A1AA] cursor-not-allowed"
+                          }`}
+                        >
+                          {savingId === stu.id ? "..." : "저장"}
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <span className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-1 ${toneClass}`}>
-                      {row.pill}
-                    </span>
+
+                  {/* Secondary inline row: Memo + Quick Preset Buttons + Retest/Makeup Dates when needed */}
+                  <div className="mt-2.5 xl:pl-[160px] flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={d.memo}
+                      onChange={(e) => patchRow(stu.id, { memo: e.target.value })}
+                      placeholder="현장 메모 (입력 시 학부모 피드백에 자연스럽게 자동 반영)"
+                      className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAFB] focus:bg-white focus:border-[#111113] text-[12px] outline-none"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenPreset(
+                          isPresetOpenHere && openPreset?.category === "homework"
+                            ? null
+                            : { studentId: stu.id, category: "homework" }
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] hover:border-[#111113] bg-white text-[11px] font-bold text-[#3F3F46] cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      과제 문구
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenPreset(
+                          isPresetOpenHere && openPreset?.category === "clinic"
+                            ? null
+                            : { studentId: stu.id, category: "clinic" }
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] hover:border-[#111113] bg-white text-[11px] font-bold text-[#3F3F46] cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      클리닉 문구
+                    </button>
+
+                    {isRetestNeeded && (
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+                        <span>재시일</span>
+                        <input
+                          type="date"
+                          value={d.retest_date}
+                          onChange={(e) =>
+                            patchRow(stu.id, { retest_date: e.target.value })
+                          }
+                          className="bg-transparent outline-none font-bold"
+                        />
+                      </label>
+                    )}
+
+                    {isMakeupNeeded && (
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
+                        <span>보충일</span>
+                        <input
+                          type="date"
+                          value={d.makeup_date}
+                          onChange={(e) =>
+                            patchRow(stu.id, { makeup_date: e.target.value })
+                          }
+                          className="bg-transparent outline-none font-bold"
+                        />
+                      </label>
+                    )}
                   </div>
-                  <span className="hidden sm:block text-[12px] font-medium text-[#666666] group-hover:text-[#08090A] text-right">
-                    열기
-                  </span>
-                </Link>
+
+                  {/* Preset picker drawer */}
+                  {isPresetOpenHere && openPreset && (
+                    <div className="mt-2 xl:ml-[160px] p-3 rounded-xl bg-[#FAFAFB] border border-[#E4E4E7] space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11.5px] font-black text-[#111113]">
+                          {openPreset.category === "homework"
+                            ? "자주 쓰는 과제 문구 (클릭하여 추가/해제)"
+                            : "자주 쓰는 클리닉 문구 (클릭하여 추가/해제)"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setOpenPreset(null)}
+                          className="text-[#71717A] hover:text-[#111113] cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          ...(openPreset.category === "homework"
+                            ? DEFAULT_HOMEWORK_PRESETS
+                            : DEFAULT_CLINIC_PRESETS),
+                          ...customPresets[openPreset.category],
+                        ].map((phrase) => {
+                          const selected = d.memo.includes(phrase);
+                          return (
+                            <button
+                              key={phrase}
+                              type="button"
+                              onClick={() => toggleMemoPhrase(stu.id, phrase)}
+                              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium border text-left transition-colors cursor-pointer ${
+                                selected
+                                  ? "bg-[#111113] text-white border-[#111113]"
+                                  : "bg-white text-[#3F3F46] border-[#E4E4E7] hover:border-[#111113]"
+                              }`}
+                            >
+                              {selected ? "✓ " : "+ "}
+                              {phrase}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               );
             })}
-        </div>
-      </section>
-
-      {/* ── Section 2: 6 Core Operational Workflows Swiss Hairline Grid (NO Box Prisons) ── */}
-      <section className="px-5 sm:px-8 py-8 border-b border-[#EEEEEE]">
-        <div className="flex items-baseline justify-between gap-4 mb-5">
-          <h2 className="ja-section-title">핵심 운영 워크플로우</h2>
-          <span className="text-[12px] text-[#666666] wk-nums">01 — 06</span>
-        </div>
-
-        <div className="ja-workflow-grid">
-          {workflows.map((wf) => (
-            <Link key={wf.href} href={wf.href} className="ja-workflow-cell group">
-              <div>
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[11px] font-bold text-[#888888] tracking-[0.08em] wk-nums">
-                    {wf.index}
-                  </span>
-                  <span className="text-[12px] font-medium text-[#666666] wk-nums">
-                    {wf.metric}
-                  </span>
-                </div>
-                <h3 className="text-[16px] font-semibold text-[#08090A] tracking-[-0.01em] mt-1.5">
-                  {wf.title}
-                </h3>
-              </div>
-
-              <div className="flex items-center justify-between text-[12px] text-[#666666]">
-                <span>{wf.footer}</span>
-                <span className="font-medium text-[#08090A] group-hover:translate-x-0.5 transition-transform">
-                  열기 →
-                </span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* ── Collapsible Auxiliary / Legacy Tools (Minimal Hairline Toggle) ── */}
-      <section className="px-5 sm:px-8 py-5">
-        <button
-          type="button"
-          onClick={() => setShowLegacy((v) => !v)}
-          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#666666] hover:text-[#08090A] transition-colors"
-        >
-          <span>보조 · 구버전 도구 ({LEGACY_TOOLS.length})</span>
-          {showLegacy ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-        </button>
-
-        {showLegacy && (
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-t border-[#EEEEEE]">
-            {LEGACY_TOOLS.map((tool) => (
-              <Link
-                key={tool.href}
-                href={tool.href}
-                className="py-4 pr-4 border-b border-[#EEEEEE] hover:bg-[#F4F5F7] transition-colors block"
-              >
-                <p className="text-[13px] font-semibold text-[#08090A]">{tool.title}</p>
-                <p className="text-[11.5px] text-[#666666] mt-1 leading-snug">{tool.note}</p>
-              </Link>
-            ))}
           </div>
         )}
       </section>
-    </main>
+
+      {/* ── Sticky Floating Bulk Save Bar when dirty rows exist ── */}
+      {dirtyStudentIds.length > 0 && (
+        <div className="fixed bottom-16 md:bottom-5 right-4 sm:right-6 z-40">
+          <button
+            type="button"
+            onClick={handleBulkSave}
+            disabled={bulkSaving}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#111113] hover:bg-[#27272A] text-white text-[13.5px] font-black shadow-xl border border-white/15 cursor-pointer transition-transform active:scale-95"
+          >
+            <Save className="w-4 h-4" />
+            {bulkSaving
+              ? "일괄 저장 중..."
+              : `변경사항 ${dirtyStudentIds.length}명 한 번에 저장`}
+          </button>
+        </div>
+      )}
+
+      {/* ── Quick Bottom Shortcuts ── */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Link
+          href="/admin/clinic?tab=feedback"
+          className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#E4E4E7] hover:border-[#111113] transition-colors"
+        >
+          <div>
+            <p className="text-[13px] font-black text-[#111113]">학부모 피드백 · 순차 문자 발송</p>
+            <p className="text-[11.5px] text-[#71717A] mt-0.5">
+              오늘 입력한 출결·단어·OMR로 자동 생성 &amp; 원클릭 전송
+            </p>
+          </div>
+          <MessageSquare className="w-5 h-5 text-[#111113] shrink-0" />
+        </Link>
+        <Link
+          href="/admin/publish"
+          className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#E4E4E7] hover:border-[#111113] transition-colors"
+        >
+          <div>
+            <p className="text-[13px] font-black text-[#111113]">수업 배포 통합 작성기</p>
+            <p className="text-[11.5px] text-[#71717A] mt-0.5">
+              과제 공지 + 해설지 PDF + 복습 영상을 한 번에 게시
+            </p>
+          </div>
+          <Send className="w-5 h-5 text-[#111113] shrink-0" />
+        </Link>
+        <Link
+          href="/admin/onboarding"
+          className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#E4E4E7] hover:border-[#111113] transition-colors"
+        >
+          <div>
+            <p className="text-[13px] font-black text-[#111113]">신규생 3초 등록 · 안내문자</p>
+            <p className="text-[11.5px] text-[#71717A] mt-0.5">
+              데스크 카톡 붙여넣기 → 학부모·학생 안내문자 즉시 생성
+            </p>
+          </div>
+          <Users className="w-5 h-5 text-[#111113] shrink-0" />
+        </Link>
+      </section>
+    </div>
   );
 }

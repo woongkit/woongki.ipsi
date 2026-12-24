@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export function SiteFooter() {
   return (
-    <footer className="w-full bg-[#111113] text-white pt-16 sm:pt-20 pb-12 mt-20">
+    <footer className="w-full bg-[#111113] text-white pt-16 sm:pt-20 pb-24 md:pb-12 mt-20 print:hidden">
       <div className="jp-container">
         {/* Giant Architectural Footer Wordmark */}
         <div className="w-full" aria-hidden="true">
@@ -30,16 +30,22 @@ export function SiteFooter() {
               선생님 콘솔
             </Link>
             <Link
+              href="/omr"
+              className="text-[#888888] hover:text-white pb-[3px] border-b border-[#555555] hover:border-white transition-colors"
+            >
+              실시간 OMR
+            </Link>
+            <Link
+              href="/vocab-check"
+              className="text-[#888888] hover:text-white pb-[3px] border-b border-[#555555] hover:border-white transition-colors"
+            >
+              단어 오답 입력
+            </Link>
+            <Link
               href="/resources"
               className="text-[#888888] hover:text-white pb-[3px] border-b border-[#555555] hover:border-white transition-colors"
             >
               자료실
-            </Link>
-            <Link
-              href="/archive"
-              className="text-[#888888] hover:text-white pb-[3px] border-b border-[#555555] hover:border-white transition-colors"
-            >
-              시험 아카이브
             </Link>
           </div>
         </div>

@@ -27,11 +27,32 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ records: data || [] });
 }
 
-// POST /api/admin/daily-records (upsert by student_id + record_date)
-export async function POST(req: NextRequest) {
-  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+type RecordInput = {
+  student_id?: string;
+  class_name?: string;
+  record_date?: string;
+  week_label?: string;
+  attendance?: string;
+  vocab_score?: number;
+  homework_status?: string;
+  clinic_grade?: string;
+  retest_required?: boolean;
+  retest_date?: string | null;
+  retest_score?: number | string | null;
+  retest_completed?: boolean;
+  retest_reason?: string;
+  weekend_summon?: boolean;
+  makeup_date?: string | null;
+  weekend_completed?: boolean;
+  memo?: string;
+  feedback_attitude?: string | null;
+  feedback_diagnosis?: string | null;
+  feedback_prescription?: string | null;
+  feedback_sent?: boolean;
+};
 
-  const body = await req.json();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | null) {
   const {
     student_id,
     class_name,
@@ -54,19 +75,7 @@ export async function POST(req: NextRequest) {
     feedback_diagnosis,
     feedback_prescription,
     feedback_sent,
-  } = body;
-
-  if (!student_id || !record_date || !week_label) {
-    return NextResponse.json({ error: "필수 항목(학생·날짜·주차)이 누락되었습니다." }, { status: 400 });
-  }
-
-  const db = adminClient();
-  const { data: existing } = await db
-    .from("daily_records")
-    .select("*")
-    .eq("student_id", student_id)
-    .eq("record_date", record_date)
-    .maybeSingle();
+  } = item;
 
   const finalAttendance = attendance ?? existing?.attendance ?? "present";
   const finalVocab =
@@ -139,11 +148,11 @@ export async function POST(req: NextRequest) {
         : null
       : existing?.feedback_sent_at ?? null;
 
-  const payload = {
-    student_id,
+  return {
+    student_id: student_id!,
     class_name: class_name || existing?.class_name || "심학1",
-    record_date,
-    week_label,
+    record_date: record_date!,
+    week_label: week_label!,
     attendance: finalAttendance,
     vocab_score: finalVocab,
     homework_status: finalHw,
@@ -167,6 +176,72 @@ export async function POST(req: NextRequest) {
     feedback_sent_at: finalFbSentAt,
     updated_at: new Date().toISOString(),
   };
+}
+
+// POST /api/admin/daily-records (single or bulk `items: [...]` upsert by student_id + record_date)
+export async function POST(req: NextRequest) {
+  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await req.json();
+  const db = adminClient();
+
+  // Bulk upsert mode
+  if (Array.isArray(body?.items)) {
+    const items = body.items as RecordInput[];
+    if (items.length === 0) {
+      return NextResponse.json({ records: [] });
+    }
+    for (const item of items) {
+      if (!item.student_id || !item.record_date || !item.week_label) {
+        return NextResponse.json(
+          { error: "필수 항목(학생·날짜·주차)이 누락된 행이 있습니다." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const studentIds = Array.from(new Set(items.map((i) => i.student_id!)));
+    const dates = Array.from(new Set(items.map((i) => i.record_date!)));
+    const { data: existingRows } = await db
+      .from("daily_records")
+      .select("*")
+      .in("student_id", studentIds)
+      .in("record_date", dates);
+
+    const existingMap = new Map<string, Record<string, unknown>>();
+    for (const row of existingRows || []) {
+      existingMap.set(`${row.student_id}::${row.record_date}`, row);
+    }
+
+    const payloads = items.map((item) =>
+      buildUpsertPayload(
+        item,
+        existingMap.get(`${item.student_id}::${item.record_date}`) || null
+      )
+    );
+
+    const { data, error } = await db
+      .from("daily_records")
+      .upsert(payloads, { onConflict: "student_id,record_date" })
+      .select();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ records: data || [] });
+  }
+
+  const item = body as RecordInput;
+  if (!item.student_id || !item.record_date || !item.week_label) {
+    return NextResponse.json({ error: "필수 항목(학생·날짜·주차)이 누락되었습니다." }, { status: 400 });
+  }
+
+  const { data: existing } = await db
+    .from("daily_records")
+    .select("*")
+    .eq("student_id", item.student_id)
+    .eq("record_date", item.record_date)
+    .maybeSingle();
+
+  const payload = buildUpsertPayload(item, existing || null);
 
   const { data, error } = await db
     .from("daily_records")

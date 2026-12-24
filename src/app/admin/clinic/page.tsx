@@ -114,6 +114,7 @@ export default function AdminClinicHubPage() {
   const [smsSending, setSmsSending] = useState(false);
   const [retestOnlyPending, setRetestOnlyPending] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [variantOffsets, setVariantOffsets] = useState<Record<string, number>>({});
   const [origin, setOrigin] = useState("");
   const [openPreset, setOpenPreset] = useState<{ studentId: string; category: PresetCategory } | null>(null);
@@ -126,6 +127,11 @@ export default function AdminClinicHubPage() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
+      const sp = new URLSearchParams(window.location.search);
+      const initialTab = sp.get("tab");
+      if (initialTab === "clinic" || initialTab === "retest" || initialTab === "feedback") {
+        setTab(initialTab);
+      }
     }
     try {
       const raw = window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY);
@@ -328,6 +334,64 @@ export default function AdminClinicHubPage() {
       );
     } finally {
       setSavingId(null);
+    }
+  }
+
+  const dirtyClinicStudents = useMemo(
+    () => filteredStudents.filter((s) => Boolean(clinicDrafts[s.id])),
+    [filteredStudents, clinicDrafts]
+  );
+
+  async function saveAllClinicDrafts() {
+    if (dirtyClinicStudents.length === 0) return;
+    setBulkSaving(true);
+    try {
+      const items = dirtyClinicStudents.map((stu) => {
+        const d = getClinicDraft(stu.id);
+        const existing = getRecord(stu.id);
+        const score = Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
+        return {
+          student_id: stu.id,
+          class_name: normalizeClassName(stu.class_name),
+          record_date: existing?.record_date || recordDate,
+          week_label: weekLabel,
+          vocab_score: score,
+          homework_status: d.homework_status,
+          clinic_grade: d.clinic_grade,
+          retest_required: score < 90,
+          retest_date: d.retest_date || null,
+          weekend_summon: d.weekend_summon,
+          makeup_date: d.makeup_date || null,
+          weekend_completed: d.weekend_completed,
+          memo: d.memo,
+        };
+      });
+
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "일괄 저장 실패");
+        return;
+      }
+      const savedRows = (json.records as DailyRecord[]) || [];
+      setRecords((prev) => {
+        const map = new Map<string, DailyRecord>();
+        for (const r of prev) map.set(`${r.student_id}::${r.record_date}`, r);
+        for (const r of savedRows) map.set(`${r.student_id}::${r.record_date}`, r);
+        return Array.from(map.values());
+      });
+      setClinicDrafts((prev) => {
+        const next = { ...prev };
+        for (const stu of dirtyClinicStudents) delete next[stu.id];
+        return next;
+      });
+      toast.success(`${dirtyClinicStudents.length}명의 클리닉 기록을 한 번에 저장했습니다.`);
+    } finally {
+      setBulkSaving(false);
     }
   }
 
@@ -740,6 +804,21 @@ export default function AdminClinicHubPage() {
         ) : tab === "clinic" ? (
           /* ===== TAB 1: VOCAB (100pt) + HOMEWORK + CLINIC A/B/C ===== */
           <Card className="bg-white border-slate-200 rounded-2xl overflow-hidden">
+            {dirtyClinicStudents.length > 0 && (
+              <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-3">
+                <span className="text-xs font-bold text-amber-900">
+                  수정된 학생 {dirtyClinicStudents.length}명이 아직 저장되지 않았습니다.
+                </span>
+                <button
+                  type="button"
+                  disabled={bulkSaving}
+                  onClick={saveAllClinicDrafts}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#111113] hover:bg-[#27272A] text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  {bulkSaving ? "저장 중..." : `변경사항 ${dirtyClinicStudents.length}명 일괄 저장`}
+                </button>
+              </div>
+            )}
             <CardContent className="p-0 divide-y divide-slate-100">
               {filteredStudents.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-400">학생이 없습니다.</div>
