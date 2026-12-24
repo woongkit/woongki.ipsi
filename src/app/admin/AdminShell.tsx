@@ -94,9 +94,9 @@ const SUB_BARS: Array<{
       p.startsWith("/admin/attendance") ||
       (p.startsWith("/admin/clinic") && !p.startsWith("/admin/clinic-feedback")),
     items: [
-      { label: "오늘의 수업 통합 보드", href: "/admin" },
+      { label: "오늘의 수업 입력 보드 (출결·단어·과제·클리닉)", href: "/admin" },
+      { label: "학부모 피드백 · 단어 재시험", href: "/admin/clinic" },
       { label: "출결 캘린더", href: "/admin/attendance" },
-      { label: "클리닉 · 재시 · 피드백 전체", href: "/admin/clinic" },
     ],
   },
   {

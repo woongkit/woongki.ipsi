@@ -25,7 +25,7 @@ function getWeekLabelFromDate(dateStr: string): string {
   return `${month}월 ${week}주차`;
 }
 
-// GET /api/admin/vocab-check?sessionId=...
+// GET /api/admin/vocab-check?sessionId=... or ?date=YYYY-MM-DD
 export async function GET(request: NextRequest) {
   if (!(await isAdminAuthenticated())) {
     return NextResponse.json({ error: "관리자 권한이 필요합니다." }, { status: 401 });
@@ -33,7 +33,36 @@ export async function GET(request: NextRequest) {
 
   try {
     const sessionId = request.nextUrl.searchParams.get("sessionId");
+    const dateParam = request.nextUrl.searchParams.get("date");
     const db = getAdminDb();
+
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      const { data: dateSessions, error: dsErr } = await db
+        .from("vocab_check_sessions")
+        .select("id, title, class_name, test_date, total_questions, pass_score")
+        .eq("test_date", dateParam)
+        .order("created_at", { ascending: false });
+
+      if (dsErr) {
+        return NextResponse.json({ error: dsErr.message }, { status: 500 });
+      }
+      const ids = (dateSessions || []).map((s) => s.id);
+      if (ids.length === 0) {
+        return NextResponse.json({ sessions: [], submissions: [] });
+      }
+      const { data: subs, error: subErr } = await db
+        .from("vocab_check_submissions")
+        .select("*")
+        .in("session_id", ids)
+        .order("submitted_at", { ascending: false });
+      if (subErr) {
+        return NextResponse.json({ error: subErr.message }, { status: 500 });
+      }
+      return NextResponse.json({
+        sessions: dateSessions || [],
+        submissions: subs || [],
+      });
+    }
 
     const { data: sessions, error: sessErr } = await db
       .from("vocab_check_sessions")

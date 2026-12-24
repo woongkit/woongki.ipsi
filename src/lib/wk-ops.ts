@@ -103,14 +103,80 @@ export const HOMEWORK_META: Record<HomeworkStatus, { label: string; badgeCls: st
   none: { label: "없음", badgeCls: "bg-zinc-50 text-zinc-500 border-zinc-200" },
 };
 
+export type ClinicFollowupPlan =
+  | "next_class"
+  | "before_next_class"
+  | "homework"
+  | "custom_date"
+  | "";
+
+export const CLINIC_FOLLOWUP_OPTIONS: Array<{
+  key: Exclude<ClinicFollowupPlan, "">;
+  label: string;
+  memoTag: string;
+}> = [
+  { key: "next_class", label: "다음 수업 시간 보완", memoTag: "다음 수업 시간 보완" },
+  { key: "before_next_class", label: "다음 수업 전 보완", memoTag: "다음 수업 전 보완" },
+  { key: "homework", label: "과제로 대체", memoTag: "과제로 대체" },
+  { key: "custom_date", label: "요일 지정", memoTag: "" },
+];
+
+const FOLLOWUP_MEMO_TAGS = [
+  "다음 수업 시간 보완",
+  "다음 수업 전 보완",
+  "과제로 대체",
+];
+
+export function detectClinicFollowup(
+  memo?: string | null,
+  makeupDate?: string | null
+): ClinicFollowupPlan {
+  if (makeupDate && makeupDate.trim()) return "custom_date";
+  const m = (memo || "").trim();
+  if (!m) return "";
+  if (m.includes("다음 수업 전 보완")) return "before_next_class";
+  if (m.includes("다음 수업 시간 보완")) return "next_class";
+  if (/과제로\s*대체|과제로\s*부여/.test(m)) return "homework";
+  return "";
+}
+
+export function applyClinicFollowupToMemo(
+  memo: string,
+  plan: ClinicFollowupPlan
+): string {
+  const parts = (memo || "")
+    .split(/\s+\/\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !FOLLOWUP_MEMO_TAGS.includes(s));
+  const target = CLINIC_FOLLOWUP_OPTIONS.find((o) => o.key === plan);
+  if (target && target.memoTag) {
+    return [target.memoTag, ...parts].join(" / ");
+  }
+  return parts.join(" / ");
+}
+
+export function formatClinicFollowupLabel(
+  plan: ClinicFollowupPlan,
+  makeupDate?: string | null
+): string {
+  if (plan === "next_class") return "다음 수업 시간 보완";
+  if (plan === "before_next_class") return "다음 수업 전 보완";
+  if (plan === "homework") return "과제로 대체";
+  if (plan === "custom_date") {
+    const d = formatKoreanShortDate(makeupDate);
+    return d ? `${d} 보완 예정` : "보완 요일 지정";
+  }
+  return "";
+}
+
 export const CLINIC_GRADE_META: Record<
   ClinicGrade,
   { label: string; shortLabel: string; desc: string; badgeCls: string }
 > = {
   A: { label: "A등급", shortLabel: "A", desc: "우수", badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   B: { label: "B등급", shortLabel: "B", desc: "양호", badgeCls: "bg-slate-100 text-slate-800 border-slate-200" },
-  C: { label: "C등급", shortLabel: "C", desc: "미흡·보충", badgeCls: "bg-rose-50 text-rose-700 border-rose-200" },
-  incomplete: { label: "미완료", shortLabel: "미완료", desc: "보충 필요", badgeCls: "bg-amber-50 text-amber-800 border-amber-300" },
+  C: { label: "C등급", shortLabel: "C", desc: "미흡·보완", badgeCls: "bg-rose-50 text-rose-700 border-rose-200" },
+  incomplete: { label: "미완료", shortLabel: "미완료", desc: "보완 필요", badgeCls: "bg-amber-50 text-amber-800 border-amber-300" },
 };
 
 export function formatClinicGradeLabel(grade: ClinicGrade): string {
@@ -538,11 +604,17 @@ function parseClinicMemo(memoRaw?: string | null): ParsedClinicMemo {
       result.retestNote = seg;
       continue;
     }
-    if (/미완료|귀가|과제로\s*부여|첨삭|보충\s*(일정|예정|클리닉|진행)/.test(seg)) {
+    if (/^(다음 수업 시간 보완|다음 수업 전 보완|과제로 대체)$/.test(seg)) {
+      if (seg === "과제로 대체") {
+        result.clinicHomeworkAssigned = true;
+      }
+      continue;
+    }
+    if (/미완료|귀가|과제로\s*부여|과제로\s*대체|첨삭|보충\s*(일정|예정|클리닉|진행)/.test(seg)) {
       result.clinicIncompleteNote = result.clinicIncompleteNote
         ? `${result.clinicIncompleteNote} ${seg}`
         : seg;
-      if (/과제로\s*부여|첨삭|과제\s*부여/.test(seg)) {
+      if (/과제로\s*부여|과제로\s*대체|첨삭|과제\s*부여/.test(seg)) {
         result.clinicHomeworkAssigned = true;
       }
       continue;
@@ -1142,8 +1214,8 @@ export function buildAutoWeeklyFeedback(params: {
   }
 
   // 3. 다음 주 처방 & 가정 협조 (누적 흐름 기반 변주 · 진단과 중복 없는 실행 중심 안내)
+  const followupPlan = detectClinicFollowup(rec.memo, rec.makeup_date);
   const needsMakeup =
-    rec.weekend_summon ||
     rec.clinic_grade === "C" ||
     rec.clinic_grade === "incomplete" ||
     rec.homework_status === "partial" ||
@@ -1157,8 +1229,8 @@ export function buildAutoWeeklyFeedback(params: {
       prescParts.push(
         pickVariant(
           [
-            `이번 주 미흡 항목은 추가 보충 클리닉을 통해 빈틈없이 마무리 완료했습니다.`,
-            `보완이 필요했던 항목들은 금주 보충 클리닉에서 모두 점검을 마쳤습니다.`,
+            `이번 주 미흡 항목은 추가 보완 점검을 통해 빈틈없이 마무리 완료했습니다.`,
+            `보완이 필요했던 항목들은 모두 점검을 마쳤습니다.`,
           ],
           seed,
           5
@@ -1169,28 +1241,39 @@ export function buildAutoWeeklyFeedback(params: {
         rec.clinic_grade === "incomplete" ||
         rec.clinic_grade === "C" ||
         rec.homework_status === "partial" ||
-        rec.homework_status === "missing" ||
-        rec.weekend_summon;
+        rec.homework_status === "missing";
       const retestAlreadyAnnounced = isRetestPending && Boolean(parsedMemo.retestNote || retestDateStr);
 
-      if (parsedMemo.clinicHomeworkAssigned) {
+      if (followupPlan === "homework" || parsedMemo.clinicHomeworkAssigned) {
         if (isRetestPending) {
           prescParts.push(
             `다음 등원 전까지 오답 단어 암기와 미완료 클리닉 과제를 꼼꼼히 마무리해 오면, 현장에서 재시험과 1:1 첨삭까지 빈틈없이 챙기겠습니다.`
           );
         } else {
           prescParts.push(
-            `다음 수업 전까지 남은 클리닉 분량을 과제로 완성해 오면, 현장에서 1:1 첨삭으로 빈틈없이 마무리하겠습니다.`
+            `시간 내 마무리하지 못한 클리닉 분량은 과제로 대체 부여했으며, 다음 수업 시간에 1:1 첨삭으로 빈틈없이 마무리하겠습니다.`
           );
         }
+      } else if (followupPlan === "before_next_class") {
+        prescParts.push(
+          isRetestPending && !retestAlreadyAnnounced
+            ? `다음 수업 시작 전 일찍 등원하여 단어 재시험과 미완료 클리닉 보완을 함께 마무리하도록 지도하겠습니다.`
+            : `미완료 클리닉과 취약 오답은 다음 수업 시작 전 보완 시간을 통해 확실히 마무리하도록 지도하겠습니다.`
+        );
+      } else if (followupPlan === "next_class") {
+        prescParts.push(
+          isRetestPending && !retestAlreadyAnnounced
+            ? `다음 정규 수업 시간에 단어 재시험과 미완료 클리닉 분량을 이어서 보완 점검하겠습니다.`
+            : `미완료된 클리닉 분량은 다음 정규 수업 시간에 이어서 보완 점검하겠습니다.`
+        );
       } else if (makeupDateStr && hasClinicMakeup) {
         if (isRetestPending && !retestAlreadyAnnounced) {
           prescParts.push(
-            `${makeupDateStr} 보충 일정에 단어 재시험과 미완료 클리닉 보완을 함께 마무리한 뒤 귀가하도록 지도하겠습니다.`
+            `${makeupDateStr} 보완 일정에 단어 재시험과 미완료 클리닉 보완을 함께 마무리하도록 지도하겠습니다.`
           );
         } else {
           prescParts.push(
-            `${makeupDateStr} 보충 일정에 미완료 클리닉과 오답 점검을 끝까지 마무리하도록 지도하겠습니다.`
+            `${makeupDateStr} 보완 일정에 미완료 클리닉과 오답 점검을 끝까지 마무리하도록 지도하겠습니다.`
           );
         }
       } else if (retestAlreadyAnnounced) {
@@ -1201,8 +1284,8 @@ export function buildAutoWeeklyFeedback(params: {
         prescParts.push(
           pickVariant(
             [
-              `금요일 또는 토요일 오전 추가 의무 클리닉에서 미흡 항목을 완벽히 마무리한 뒤 귀가하도록 지도하겠습니다.`,
-              `주중 발생한 학습 공백이 누적되지 않도록 금·토 추가 클리닉에서 끝까지 보완 점검하겠습니다.`,
+              `미흡 항목이 누적되지 않도록 다음 수업 연계 보완 지도를 통해 끝까지 마무리하겠습니다.`,
+              `부족했던 부분은 다음 회차 점검에서 1:1로 다시 확인해 빈틈없이 채워가겠습니다.`,
             ],
             seed,
             5
@@ -1301,11 +1384,10 @@ export function buildAutoWeeklyFeedback(params: {
     rec.homework_status === "none"
       ? "없음"
       : `${HOMEWORK_META[rec.homework_status].label}${homeworkStreak >= 2 ? ` (${homeworkStreak}연속)` : ""}`;
+  const followupLabel = formatClinicFollowupLabel(followupPlan, rec.makeup_date);
   const clinicLabel =
-    parsedMemo.clinicHomeworkAssigned && rec.clinic_grade === "incomplete"
-      ? `미완료 (과제 부여${makeupDateStr ? ` · ${makeupDateStr} 첨삭` : " · 다음 시간 첨삭"})`
-      : makeupDateStr && !rec.weekend_completed && (rec.clinic_grade === "incomplete" || rec.clinic_grade === "C" || rec.weekend_summon)
-      ? `${formatClinicGradeLabel(rec.clinic_grade)} (${makeupDateStr} 보충 예정)`
+    (rec.clinic_grade === "incomplete" || rec.clinic_grade === "C") && followupLabel
+      ? `${formatClinicGradeLabel(rec.clinic_grade)} (${followupLabel})`
       : `${formatClinicGradeLabel(rec.clinic_grade)} (${CLINIC_GRADE_META[rec.clinic_grade].desc})`;
 
   const lines = [

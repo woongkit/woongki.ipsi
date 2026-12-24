@@ -8,6 +8,8 @@ import {
   buildAutoWeeklyFeedback,
   CLINIC_FEEDBACK_START_DATE,
   CLINIC_GRADE_META,
+  detectClinicFollowup,
+  formatClinicFollowupLabel,
   formatClinicGradeLabel,
   formatClinicGradeShort,
   formatKoreanShortDate,
@@ -198,14 +200,13 @@ export default async function ParentMobileReportPage({
     latestRec && !latestVocabSkipped && latestRec.vocab_score < 90 && !latestRec.retest_completed
       ? formatKoreanShortDate(latestRec.retest_date)
       : "";
-  const latestMakeupDateStr =
-    latestRec &&
-    !latestRec.weekend_completed &&
-    (latestRec.clinic_grade === "incomplete" ||
-      latestRec.clinic_grade === "C" ||
-      latestRec.weekend_summon)
-      ? formatKoreanShortDate(latestRec.makeup_date)
+  const latestFollowupPlan =
+    latestRec && (latestRec.clinic_grade === "incomplete" || latestRec.clinic_grade === "C")
+      ? detectClinicFollowup(latestRec.memo, latestRec.makeup_date)
       : "";
+  const latestFollowupLabel = latestRec
+    ? formatClinicFollowupLabel(latestFollowupPlan, latestRec.makeup_date)
+    : "";
 
   const omrAnalytics = buildStudentOmrAnalytics({
     studentName: student.name,
@@ -352,8 +353,8 @@ export default async function ParentMobileReportPage({
                 : "-"}
             </p>
             <p className="text-[11px] text-[#52525B] mt-0.5">
-              {latestMakeupDateStr
-                ? `${latestMakeupDateStr} 보충 예정`
+              {latestFollowupLabel
+                ? latestFollowupLabel
                 : latestRec
                 ? `클리닉 ${CLINIC_GRADE_META[latestRec.clinic_grade].desc}${
                     fb.stats.clinicAStreak >= 2 ? ` (${fb.stats.clinicAStreak}연속)` : ""
@@ -425,7 +426,7 @@ export default async function ParentMobileReportPage({
                   <p className="text-[#1F2937] whitespace-pre-wrap">{fb.prescription}</p>
                 </div>
 
-                {(latestRetestDateStr || latestMakeupDateStr) && (
+                {(latestRetestDateStr || latestFollowupLabel) && (
                   <div className="flex flex-wrap gap-2 pt-1">
                     {latestRetestDateStr && (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412] text-[12px] font-bold">
@@ -433,10 +434,10 @@ export default async function ParentMobileReportPage({
                         단어 재시험 예정: {latestRetestDateStr}
                       </span>
                     )}
-                    {latestMakeupDateStr && (
+                    {latestFollowupLabel && (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FBF5EC] border border-[#F3E2C7] text-[#92400E] text-[12px] font-bold">
                         <Calendar className="w-3.5 h-3.5" />
-                        클리닉 보충 예정: {latestMakeupDateStr}
+                        클리닉 보완: {latestFollowupLabel}
                       </span>
                     )}
                   </div>

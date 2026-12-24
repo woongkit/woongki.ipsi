@@ -4,21 +4,21 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import {
+  AlertTriangle,
   Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Circle,
-  ClipboardCheck,
   FileText,
+  Filter,
   ListChecks,
   MessageSquare,
   Plus,
   Printer,
   QrCode,
   Save,
-  Send,
   Sparkles,
   Users,
   X,
@@ -32,11 +32,15 @@ import {
   WK_CLASSES,
 } from "@/lib/classes";
 import {
+  applyClinicFollowupToMemo,
   ATTENDANCE_META,
   AttendanceStatus,
+  CLINIC_FOLLOWUP_OPTIONS,
   CLINIC_GRADE_META,
+  ClinicFollowupPlan,
   ClinicGrade,
   DailyRecord,
+  detectClinicFollowup,
   formatKoreanShortDate,
   HOMEWORK_META,
   HomeworkStatus,
@@ -51,15 +55,23 @@ interface TaTaskItem {
   note: string;
   priority: "high" | "normal";
   is_done: boolean;
-  completed_at: string | null;
-  completed_by: string;
+}
+
+interface QrVocabSub {
+  id: string;
+  class_name: string;
+  student_name: string;
+  score: number;
+  wrong_count: number;
+  total_questions: number;
 }
 
 interface RowDraft {
   attendance: AttendanceStatus | null;
-  vocab_score: number;
-  homework_status: HomeworkStatus;
-  clinic_grade: ClinicGrade;
+  vocab_score: string; // "" means NOT ENTERED YET
+  homework_status: HomeworkStatus | null;
+  clinic_grade: ClinicGrade | null;
+  followup_plan: ClinicFollowupPlan;
   retest_date: string;
   makeup_date: string;
   memo: string;
@@ -72,7 +84,7 @@ const DEFAULT_HOMEWORK_PRESETS = [
   "지문 구문 표시와 모르는 어휘 정리가 매우 꼼꼼함",
   "일부 문항 미풀이·채점 누락 — 현장에서 즉시 보완 점검 완료",
   "풀이 완료했으나 오답 근거 파악이 약해 재점검 지도",
-  "과제 미지참/미완료 — 금·토 의무 클리닉에서 마무리 후 귀가 예정",
+  "과제 미지참/미완료 — 다음 수업 전까지 마무리 후 점검 예정",
 ];
 
 const DEFAULT_CLINIC_PRESETS = [
@@ -91,22 +103,71 @@ const ATTENDANCE_OPTIONS: AttendanceStatus[] = ["present", "late", "early_leave"
 const HOMEWORK_OPTIONS: HomeworkStatus[] = ["done", "partial", "missing", "none"];
 const CLINIC_OPTIONS: ClinicGrade[] = ["A", "B", "C", "incomplete"];
 
+function stripFollowupTagFromMemo(memo: string): string {
+  return applyClinicFollowupToMemo(memo || "", "");
+}
+
+function getRowValidation(d: RowDraft): {
+  missingRequired: string[];
+  missingWarnings: string[];
+  isComplete: boolean;
+} {
+  if (d.attendance === "absent") {
+    return { missingRequired: [], missingWarnings: [], isComplete: true };
+  }
+  const missingRequired: string[] = [];
+  const missingWarnings: string[] = [];
+
+  if (!d.attendance) missingRequired.push("출결");
+  if (d.vocab_score.trim() === "") missingRequired.push("단어 점수");
+  if (!d.homework_status) missingRequired.push("이전 과제");
+  if (!d.clinic_grade) missingRequired.push("클리닉 등급");
+
+  const vocabNum = d.vocab_score.trim() === "" ? null : Number(d.vocab_score);
+  const isVocabSkipped = vocabNum === 0 && /미구매|미응시/.test(d.memo);
+  if (vocabNum !== null && !Number.isNaN(vocabNum) && vocabNum < 90 && !isVocabSkipped && !d.retest_date) {
+    missingWarnings.push("재시험 일자");
+  }
+
+  if (d.clinic_grade === "C" || d.clinic_grade === "incomplete") {
+    if (!d.followup_plan) {
+      missingWarnings.push("보완 방식");
+    } else if (d.followup_plan === "custom_date" && !d.makeup_date) {
+      missingWarnings.push("보완 요일(날짜)");
+    }
+  }
+
+  return {
+    missingRequired,
+    missingWarnings,
+    isComplete: missingRequired.length === 0 && missingWarnings.length === 0,
+  };
+}
+
 export default function AdminTodayBoardPage() {
   const [recordDate, setRecordDate] = useState(() => getLocalTodayIso());
   const weekLabel = useMemo(() => getWeekLabelForDate(recordDate), [recordDate]);
   const dayInfo = useMemo(() => getClassesForDate(recordDate), [recordDate]);
 
   const [selectedClass, setSelectedClass] = useState<string>("today");
+  const [onlyIncomplete, setOnlyIncomplete] = useState(false);
+
   const [students, setStudents] = useState<WkStudentRow[]>([]);
   const [records, setRecords] = useState<DailyRecord[]>([]);
+  const [qrSubs, setQrSubs] = useState<QrVocabSub[]>([]);
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [loading, setLoading] = useState(true);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [isAssistant, setIsAssistant] = useState(false);
 
-  // TA Tasks collapsible strip
-  const [tasksOpen, setTasksOpen] = useState(true);
+  // Validation warning banner before bulk save
+  const [saveIssues, setSaveIssues] = useState<
+    Array<{ studentId: string; name: string; items: string[] }>
+  >([]);
+
+  // Collapsible TA Tasks strip
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [todayTasks, setTodayTasks] = useState<TaTaskItem[]>([]);
   const [quickTaskText, setQuickTaskText] = useState("");
   const [addingTask, setAddingTask] = useState(false);
@@ -141,7 +202,7 @@ export default function AdminTodayBoardPage() {
 
   useEffect(() => {
     let mounted = true;
-    async function load() {
+    async function loadBase() {
       setLoading(true);
       try {
         const supabase = createClient();
@@ -165,7 +226,7 @@ export default function AdminTodayBoardPage() {
         if (mounted) setLoading(false);
       }
     }
-    load();
+    loadBase();
     return () => {
       mounted = false;
     };
@@ -173,26 +234,36 @@ export default function AdminTodayBoardPage() {
 
   useEffect(() => {
     let mounted = true;
-    async function loadTasks() {
+    async function loadForDate() {
       try {
-        const res = await fetch(`/api/admin/ta-tasks?date=${recordDate}`, {
-          cache: "no-store",
-        });
-        if (!mounted || !res.ok) return;
-        const j = await res.json();
-        setTodayTasks((j.tasks as TaTaskItem[]) || []);
+        const [taRes, qrRes] = await Promise.all([
+          fetch(`/api/admin/ta-tasks?date=${recordDate}`, { cache: "no-store" }),
+          fetch(`/api/admin/vocab-check?date=${recordDate}`, { cache: "no-store" }),
+        ]);
+        if (!mounted) return;
+        if (taRes.ok) {
+          const j = await taRes.json();
+          const list = (j.tasks as TaTaskItem[]) || [];
+          setTodayTasks(list);
+          if (list.some((t) => !t.is_done)) setTasksOpen(true);
+        }
+        if (qrRes.ok) {
+          const qj = await qrRes.json();
+          setQrSubs((qj.submissions as QrVocabSub[]) || []);
+        }
       } catch {
         // ignore
       }
     }
-    loadTasks();
+    loadForDate();
     setDrafts({});
+    setSaveIssues([]);
     return () => {
       mounted = false;
     };
   }, [recordDate]);
 
-  const filteredStudents = useMemo(() => {
+  const classStudents = useMemo(() => {
     return students.filter((s) => {
       const cls = normalizeClassName(s.class_name);
       if (selectedClass === "today") {
@@ -213,25 +284,51 @@ export default function AdminTodayBoardPage() {
     return map;
   }, [records, recordDate]);
 
+  // Map today's QR vocab scores by normalized class + name (or name fallback)
+  const qrScoreByStudentId = useMemo(() => {
+    const map = new Map<string, QrVocabSub>();
+    for (const s of students) {
+      const sName = s.name.replace(/\s+/g, "");
+      const sCls = normalizeClassName(s.class_name);
+      const exact = qrSubs.find(
+        (q) =>
+          q.student_name.replace(/\s+/g, "") === sName &&
+          normalizeClassName(q.class_name) === sCls
+      );
+      const fallback = qrSubs.find((q) => q.student_name.replace(/\s+/g, "") === sName);
+      if (exact || fallback) {
+        map.set(s.id, (exact || fallback)!);
+      }
+    }
+    return map;
+  }, [students, qrSubs]);
+
   function getRowDraft(studentId: string): RowDraft {
     if (drafts[studentId]) return drafts[studentId];
     const rec = recordByStudentId.get(studentId);
     if (rec) {
+      const detectedPlan =
+        rec.clinic_grade === "C" || rec.clinic_grade === "incomplete"
+          ? detectClinicFollowup(rec.memo, rec.makeup_date)
+          : "";
       return {
         attendance: rec.attendance,
-        vocab_score: rec.vocab_score,
+        vocab_score: String(rec.vocab_score),
         homework_status: rec.homework_status,
         clinic_grade: rec.clinic_grade,
+        followup_plan: detectedPlan,
         retest_date: rec.retest_date || "",
         makeup_date: rec.makeup_date || "",
-        memo: rec.memo || "",
+        memo: stripFollowupTagFromMemo(rec.memo || ""),
       };
     }
+    // ZERO FAKE DEFAULTS: unentered student starts truly blank
     return {
       attendance: null,
-      vocab_score: 95,
-      homework_status: "done",
-      clinic_grade: "A",
+      vocab_score: "",
+      homework_status: null,
+      clinic_grade: null,
+      followup_plan: "",
       retest_date: "",
       makeup_date: "",
       memo: "",
@@ -241,23 +338,70 @@ export default function AdminTodayBoardPage() {
   function patchRow(studentId: string, patch: Partial<RowDraft>) {
     const prev = getRowDraft(studentId);
     const next: RowDraft = { ...prev, ...patch };
-    if (next.attendance === null && patch.attendance === undefined) {
+    // Auto-mark attendance as present if TA starts typing score/hw/clinic first
+    if (
+      next.attendance === null &&
+      patch.attendance === undefined &&
+      (patch.vocab_score !== undefined ||
+        patch.homework_status !== undefined ||
+        patch.clinic_grade !== undefined)
+    ) {
       next.attendance = "present";
     }
+    // Clear follow-up plan if clinic grade changed to A or B
+    if (patch.clinic_grade === "A" || patch.clinic_grade === "B") {
+      next.followup_plan = "";
+      next.makeup_date = "";
+    }
+    // Clear makeup_date if follow-up plan switched away from custom_date
+    if (patch.followup_plan !== undefined && patch.followup_plan !== "custom_date") {
+      next.makeup_date = "";
+    }
     setDrafts((d) => ({ ...d, [studentId]: next }));
+    setSaveIssues([]);
   }
 
-  const dirtyStudentIds = useMemo(() => {
-    return Object.keys(drafts).filter((id) =>
-      filteredStudents.some((s) => s.id === id)
-    );
-  }, [drafts, filteredStudents]);
+  function buildPayloadFromDraft(stu: WkStudentRow, d: RowDraft) {
+    const isAbsent = d.attendance === "absent";
+    const score =
+      isAbsent || d.vocab_score.trim() === ""
+        ? 0
+        : Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
+    const hw: HomeworkStatus = d.homework_status || "done";
+    const grade: ClinicGrade = d.clinic_grade || "A";
+    const isVocabSkipped = score === 0 && /미구매|미응시/.test(d.memo);
+    const finalMemo =
+      grade === "C" || grade === "incomplete"
+        ? applyClinicFollowupToMemo(d.memo, d.followup_plan)
+        : stripFollowupTagFromMemo(d.memo);
+
+    return {
+      student_id: stu.id,
+      class_name: normalizeClassName(stu.class_name),
+      record_date: recordDate,
+      week_label: weekLabel,
+      attendance: d.attendance!,
+      vocab_score: isAbsent ? 0 : score,
+      homework_status: isAbsent ? "none" : hw,
+      clinic_grade: isAbsent ? "A" : grade,
+      retest_required: !isAbsent && !isVocabSkipped && score < 90,
+      retest_date: !isAbsent && score < 90 && d.retest_date ? d.retest_date : null,
+      weekend_summon: false,
+      makeup_date:
+        !isAbsent &&
+        (grade === "C" || grade === "incomplete") &&
+        d.followup_plan === "custom_date" &&
+        d.makeup_date
+          ? d.makeup_date
+          : null,
+      memo: finalMemo,
+    };
+  }
 
   async function handleAttendanceClick(stu: WkStudentRow, status: AttendanceStatus) {
     const current = getRowDraft(stu.id);
     const saved = recordByStudentId.get(stu.id);
 
-    // Clicking already-active attendance toggles/clears it
     if (current.attendance === status) {
       if (saved && !drafts[stu.id]) {
         setSavingId(stu.id);
@@ -273,13 +417,12 @@ export default function AdminTodayBoardPage() {
           setRecords((prev) =>
             prev.filter((r) => !(r.student_id === stu.id && r.record_date === recordDate))
           );
-          toast(`${stu.name} 출결 체크를 해제했습니다.`);
+          toast(`${stu.name} 기록이 초기화(미체크)되었습니다.`);
         } finally {
           setSavingId(null);
         }
         return;
       }
-      // If it was just a draft change, revert attendance to null
       setDrafts((prev) => {
         const next = { ...prev };
         if (!saved) {
@@ -295,32 +438,26 @@ export default function AdminTodayBoardPage() {
     patchRow(stu.id, { attendance: status });
   }
 
-  async function handleSaveSingle(stu: WkStudentRow) {
+  async function handleSaveSingle(stu: WkStudentRow, forcePartial = false) {
     const d = getRowDraft(stu.id);
     if (!d.attendance) {
-      toast.error("출결 상태를 먼저 선택해 주세요.");
+      toast.error("먼저 ① 출결 상태를 선택해 주세요.");
       return;
     }
-    const score = Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
+    const validation = getRowValidation(d);
+    if (!forcePartial && (validation.missingRequired.length > 0 || validation.missingWarnings.length > 0)) {
+      const list = [...validation.missingRequired, ...validation.missingWarnings].join(", ");
+      toast.error(`${stu.name}: [${list}] 항목을 먼저 확인해 주세요!`);
+      return;
+    }
+
     setSavingId(stu.id);
     try {
+      const payload = buildPayloadFromDraft(stu, d);
       const res = await fetch("/api/admin/daily-records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          student_id: stu.id,
-          class_name: normalizeClassName(stu.class_name),
-          record_date: recordDate,
-          week_label: weekLabel,
-          attendance: d.attendance,
-          vocab_score: score,
-          homework_status: d.homework_status,
-          clinic_grade: d.clinic_grade,
-          retest_required: d.attendance !== "absent" && score < 90,
-          retest_date: d.retest_date || null,
-          makeup_date: d.makeup_date || null,
-          memo: d.memo,
-        }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -349,35 +486,34 @@ export default function AdminTodayBoardPage() {
     }
   }
 
-  async function handleBulkSave() {
-    const targets = filteredStudents.filter((s) => drafts[s.id]);
+  async function handleBulkSave(forcePartial = false) {
+    const targets = classStudents.filter((s) => drafts[s.id]);
     if (targets.length === 0) return;
 
     const toDelete = targets.filter((s) => drafts[s.id].attendance === null);
     const toUpsert = targets.filter((s) => drafts[s.id].attendance !== null);
 
+    if (!forcePartial) {
+      const issues: Array<{ studentId: string; name: string; items: string[] }> = [];
+      for (const stu of toUpsert) {
+        const v = getRowValidation(drafts[stu.id]);
+        const allMissing = [...v.missingRequired, ...v.missingWarnings];
+        if (allMissing.length > 0) {
+          issues.push({ studentId: stu.id, name: stu.name, items: allMissing });
+        }
+      }
+      if (issues.length > 0) {
+        setSaveIssues(issues);
+        toast.error(`빠진 항목이 있는 학생 ${issues.length}명을 상단에서 확인해 주세요.`);
+        if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+    }
+
     setBulkSaving(true);
     try {
       if (toUpsert.length > 0) {
-        const items = toUpsert.map((stu) => {
-          const d = drafts[stu.id];
-          const score = Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
-          return {
-            student_id: stu.id,
-            class_name: normalizeClassName(stu.class_name),
-            record_date: recordDate,
-            week_label: weekLabel,
-            attendance: d.attendance!,
-            vocab_score: score,
-            homework_status: d.homework_status,
-            clinic_grade: d.clinic_grade,
-            retest_required: d.attendance !== "absent" && score < 90,
-            retest_date: d.retest_date || null,
-            makeup_date: d.makeup_date || null,
-            memo: d.memo,
-          };
-        });
-
+        const items = toUpsert.map((stu) => buildPayloadFromDraft(stu, drafts[stu.id]));
         const res = await fetch("/api/admin/daily-records", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -417,55 +553,78 @@ export default function AdminTodayBoardPage() {
         for (const s of targets) delete copy[s.id];
         return copy;
       });
-      toast.success(`${targets.length}명 기록을 한 번에 저장했습니다.`);
+      setSaveIssues([]);
+      toast.success(`${targets.length}명의 기록을 한 번에 저장했습니다.`);
     } finally {
       setBulkSaving(false);
     }
   }
 
-  async function handleMarkAllPresent() {
-    const unchecked = filteredStudents.filter((s) => !getRowDraft(s.id).attendance);
-    if (unchecked.length === 0) {
-      toast("이미 현재 목록의 모든 학생이 출결 체크되어 있습니다.");
+  // Speed bulk helpers (edit drafts cleanly without fake-saving!)
+  function handleBulkDraftPresent() {
+    let count = 0;
+    const nextDrafts = { ...drafts };
+    for (const stu of classStudents) {
+      const cur = getRowDraft(stu.id);
+      if (!cur.attendance) {
+        nextDrafts[stu.id] = { ...cur, attendance: "present" };
+        count += 1;
+      }
+    }
+    if (count === 0) {
+      toast("이미 모든 학생의 출결이 체크되어 있습니다.");
       return;
     }
-    setBulkSaving(true);
-    try {
-      const items = unchecked.map((stu) => {
-        const d = getRowDraft(stu.id);
-        return {
-          student_id: stu.id,
-          class_name: normalizeClassName(stu.class_name),
-          record_date: recordDate,
-          week_label: weekLabel,
-          attendance: "present" as AttendanceStatus,
-          vocab_score: d.vocab_score,
-          homework_status: d.homework_status,
-          clinic_grade: d.clinic_grade,
-          memo: d.memo,
+    setDrafts(nextDrafts);
+    toast.success(`미체크 ${count}명을 '출석'으로 표시했습니다. (단어·과제·클리닉 입력 후 저장하세요)`);
+  }
+
+  function handleBulkDraftHomework(status: HomeworkStatus) {
+    let count = 0;
+    const nextDrafts = { ...drafts };
+    for (const stu of classStudents) {
+      const cur = getRowDraft(stu.id);
+      if (cur.attendance === "absent") continue;
+      if (!cur.homework_status) {
+        nextDrafts[stu.id] = {
+          ...cur,
+          attendance: cur.attendance || "present",
+          homework_status: status,
         };
-      });
-      const res = await fetch("/api/admin/daily-records", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        toast.error(json.error || "일괄 출석 실패");
-        return;
+        count += 1;
       }
-      const savedRows = (json.records as DailyRecord[]) || [];
-      setRecords((prev) => {
-        const map = new Map<string, DailyRecord>();
-        for (const r of prev) map.set(`${r.student_id}::${r.record_date}`, r);
-        for (const r of savedRows) map.set(`${r.student_id}::${r.record_date}`, r);
-        return Array.from(map.values());
-      });
-      toast.success(`미체크 ${unchecked.length}명 일괄 출석 완료`);
-    } finally {
-      setBulkSaving(false);
     }
+    if (count === 0) {
+      toast("미선택된 과제 항목이 없습니다.");
+      return;
+    }
+    setDrafts(nextDrafts);
+    toast.success(`미선택 ${count}명의 이전 과제를 '${HOMEWORK_META[status].label}'로 일괄 선택했습니다.`);
+  }
+
+  function handleApplyAllQrScores() {
+    let count = 0;
+    const nextDrafts = { ...drafts };
+    for (const stu of classStudents) {
+      const qr = qrScoreByStudentId.get(stu.id);
+      if (!qr) continue;
+      const cur = getRowDraft(stu.id);
+      if (cur.attendance === "absent") continue;
+      if (cur.vocab_score !== String(qr.score)) {
+        nextDrafts[stu.id] = {
+          ...cur,
+          attendance: cur.attendance || "present",
+          vocab_score: String(qr.score),
+        };
+        count += 1;
+      }
+    }
+    if (count === 0) {
+      toast("새로 불러올 QR 단어 점수가 없습니다.");
+      return;
+    }
+    setDrafts(nextDrafts);
+    toast.success(`오늘 단어 QR 점수 ${count}명을 자동으로 채웠습니다!`);
   }
 
   function toggleMemoPhrase(studentId: string, phrase: string) {
@@ -531,58 +690,73 @@ export default function AdminTodayBoardPage() {
     }
   }
 
-  // Summary metrics for current filtered students
-  const summary = useMemo(() => {
-    let checked = 0;
-    let retest = 0;
-    let needsCare = 0;
+  // Progress & completion stats across current classStudents
+  const progressStats = useMemo(() => {
+    let savedComplete = 0;
+    let draftIncomplete = 0;
+    let retestCount = 0;
     let feedbackSent = 0;
-    for (const s of filteredStudents) {
+    let qrAvailableCount = 0;
+
+    for (const s of classStudents) {
       const rec = recordByStudentId.get(s.id);
-      if (rec) {
-        checked += 1;
-        if (rec.retest_required && !rec.retest_completed) retest += 1;
-        if (
-          rec.homework_status === "partial" ||
-          rec.homework_status === "missing" ||
-          rec.clinic_grade === "C" ||
-          rec.clinic_grade === "incomplete" ||
-          rec.attendance === "absent"
-        ) {
-          needsCare += 1;
-        }
-        if (rec.feedback_sent) feedbackSent += 1;
+      const d = getRowDraft(s.id);
+      const v = getRowValidation(d);
+      const isDirty = Boolean(drafts[s.id]);
+
+      if (rec && !isDirty && v.isComplete) {
+        savedComplete += 1;
+      } else if (!v.isComplete || !rec) {
+        draftIncomplete += 1;
       }
+
+      if (rec?.retest_required && !rec.retest_completed) retestCount += 1;
+      if (rec?.feedback_sent) feedbackSent += 1;
+      if (qrScoreByStudentId.has(s.id)) qrAvailableCount += 1;
     }
-    return {
-      total: filteredStudents.length,
-      checked,
-      retest,
-      needsCare,
-      feedbackSent,
-    };
-  }, [filteredStudents, recordByStudentId]);
+
+    const total = classStudents.length;
+    const pct = total > 0 ? Math.round((savedComplete / total) * 100) : 0;
+    return { total, savedComplete, draftIncomplete, retestCount, feedbackSent, qrAvailableCount, pct };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classStudents, recordByStudentId, drafts, qrScoreByStudentId]);
+
+  const dirtyStudentIds = useMemo(
+    () => Object.keys(drafts).filter((id) => classStudents.some((s) => s.id === id)),
+    [drafts, classStudents]
+  );
+
+  const visibleStudents = useMemo(() => {
+    if (!onlyIncomplete) return classStudents;
+    return classStudents.filter((s) => {
+      const rec = recordByStudentId.get(s.id);
+      const d = getRowDraft(s.id);
+      const v = getRowValidation(d);
+      return !rec || Boolean(drafts[s.id]) || !v.isComplete;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classStudents, onlyIncomplete, recordByStudentId, drafts]);
 
   const doneTaskCount = todayTasks.filter((t) => t.is_done).length;
 
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 space-y-5">
-      {/* ── Top Date & Class Selector + Quick Action Bar ── */}
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+      {/* ── Top Date / Class Selector & Progress Header ── */}
       <section className="bg-white border border-[#E4E4E7] rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-[19px] sm:text-[21px] font-black text-[#111113] tracking-tight">
-                {formatKoreanShortDate(recordDate)} 오늘의 수업 통합 보드
+                {formatKoreanShortDate(recordDate)} 오늘의 수업 입력 보드
               </h1>
-              <span className="px-2 py-0.5 rounded-full bg-[#111113] text-white text-[11px] font-bold">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#111113] text-white text-[11px] font-bold">
                 {dayInfo.classIds.length > 0
                   ? `${dayInfo.dayLabel}요일 수업: ${dayInfo.classIds.join(" · ")}`
                   : `${dayInfo.dayLabel}요일 정규 수업 없음`}
               </span>
             </div>
             <p className="text-[12.5px] text-[#71717A] mt-1">
-              출결 · 단어 점수 · 이전 수업 과제 · 클리닉 등급 · 메모를 한 화면에서 입력하고 한 번에 저장하세요.
+              학생 카드마다 <strong>① 출결 → ② 단어 → ③ 이전 과제 → ④ 클리닉</strong> 순서대로 누르고 일괄 저장하세요.
             </p>
           </div>
 
@@ -598,108 +772,212 @@ export default function AdminTodayBoardPage() {
             </label>
             <Link
               href="/admin/vocab-print"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113]"
             >
               <Printer className="w-3.5 h-3.5" />
               단어시험 출력
             </Link>
             <Link
-              href="/admin/vocab-check"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113] transition-colors"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              단어 QR 집계
-            </Link>
-            <Link
               href="/admin/omr"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E4E4E7] hover:border-[#111113] bg-white text-[12px] font-bold text-[#111113]"
             >
               <FileText className="w-3.5 h-3.5" />
               실시간 OMR
             </Link>
             <Link
               href="/admin/clinic?tab=feedback"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111113] hover:bg-[#27272A] text-white text-[12px] font-bold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111113] hover:bg-[#27272A] text-white text-[12px] font-bold"
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              학부모 피드백 발송 ({summary.feedbackSent}/{summary.total})
+              피드백 · 재시험 ({progressStats.feedbackSent}/{progressStats.total})
             </Link>
           </div>
         </div>
 
-        {/* Class Filter Pills + Summary Chips */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#F1F1F4]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedClass("today")}
-              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
-                selectedClass === "today"
-                  ? "bg-[#111113] text-white"
-                  : "bg-[#F4F4F5] text-[#52525B] hover:text-[#111113]"
-              }`}
-            >
-              오늘 수업 반 ({dayInfo.classIds.length > 0 ? dayInfo.classIds.join("·") : "전체"})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedClass("all")}
-              className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
-                selectedClass === "all"
-                  ? "bg-[#111113] text-white"
-                  : "bg-[#F4F4F5] text-[#52525B] hover:text-[#111113]"
-              }`}
-            >
-              전체 ({students.length})
-            </button>
-            {WK_CLASSES.map((c) => {
-              const count = students.filter(
-                (s) => normalizeClassName(s.class_name) === c.id
-              ).length;
-              const isTodayClass = dayInfo.classIds.includes(c.id);
-              return (
+        {/* Class Filter Pills */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#F1F1F4]">
+          <button
+            type="button"
+            onClick={() => setSelectedClass("today")}
+            className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
+              selectedClass === "today"
+                ? "bg-[#111113] text-white"
+                : "bg-[#F4F4F5] text-[#52525B] hover:text-[#111113]"
+            }`}
+          >
+            오늘 수업 반 ({dayInfo.classIds.length > 0 ? dayInfo.classIds.join("·") : "전체"})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedClass("all")}
+            className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
+              selectedClass === "all"
+                ? "bg-[#111113] text-white"
+                : "bg-[#F4F4F5] text-[#52525B] hover:text-[#111113]"
+            }`}
+          >
+            전체 ({students.length})
+          </button>
+          {WK_CLASSES.map((c) => {
+            const count = students.filter(
+              (s) => normalizeClassName(s.class_name) === c.id
+            ).length;
+            const isTodayClass = dayInfo.classIds.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedClass(c.id)}
+                className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
+                  selectedClass === c.id
+                    ? "bg-[#111113] text-white"
+                    : "bg-white border border-[#E4E4E7] text-[#3F3F46] hover:border-[#111113]"
+                }`}
+              >
+                {c.id} ({count}){isTodayClass ? " · 오늘" : ""}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Zero-Miss Progress Bar + Quick Batch Actions */}
+        <div className="bg-[#FAFAFB] border border-[#E4E4E7] rounded-xl p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[13px] font-black text-[#111113]">
+                저장 완료 {progressStats.savedComplete} / {progressStats.total}명
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                  progressStats.savedComplete === progressStats.total && progressStats.total > 0
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {progressStats.savedComplete === progressStats.total && progressStats.total > 0
+                  ? "누락 0명 · 완료!"
+                  : `미완료 ${progressStats.total - progressStats.savedComplete}명`}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setOnlyIncomplete((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold border transition-colors cursor-pointer ${
+                  onlyIncomplete
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-white text-[#3F3F46] border-[#D4D4D8] hover:border-[#111113]"
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                {onlyIncomplete ? "미입력만 보는 중 (해제)" : "미입력 학생만 보기"}
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkDraftPresent}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#D4D4D8] hover:border-[#111113] text-[11.5px] font-bold text-[#111113] cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5" />
+                미체크 전원 출석
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBulkDraftHomework("done")}
+                className="px-2.5 py-1.5 rounded-lg bg-white border border-[#D4D4D8] hover:border-[#111113] text-[11.5px] font-bold text-[#111113] cursor-pointer"
+              >
+                과제 일괄 완료
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBulkDraftHomework("none")}
+                className="px-2.5 py-1.5 rounded-lg bg-white border border-[#D4D4D8] hover:border-[#111113] text-[11.5px] font-bold text-[#52525B] cursor-pointer"
+              >
+                과제 일괄 없음
+              </button>
+              {progressStats.qrAvailableCount > 0 && (
                 <button
-                  key={c.id}
                   type="button"
-                  onClick={() => setSelectedClass(c.id)}
-                  className={`px-3 py-1.5 rounded-xl text-[12px] font-bold transition-colors cursor-pointer ${
-                    selectedClass === c.id
-                      ? "bg-[#111113] text-white"
-                      : "bg-white border border-[#E4E4E7] text-[#3F3F46] hover:border-[#111113]"
-                  }`}
+                  onClick={handleApplyAllQrScores}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11.5px] font-bold cursor-pointer"
                 >
-                  {c.id} ({count}){isTodayClass ? " · 오늘" : ""}
+                  <QrCode className="w-3.5 h-3.5" />
+                  오늘 QR 단어점수 불러오기 ({progressStats.qrAvailableCount}명)
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-bold">
-            <span className="px-2.5 py-1 rounded-lg bg-[#F4F4F5] text-[#111113]">
-              출결 {summary.checked}/{summary.total}명
-            </span>
-            <Link
-              href="/admin/clinic?tab=retest"
-              className={`px-2.5 py-1 rounded-lg ${
-                summary.retest > 0
-                  ? "bg-amber-50 text-amber-800 border border-amber-200"
-                  : "bg-[#F4F4F5] text-[#71717A]"
-              }`}
-            >
-              단어 재시 {summary.retest}명
-            </Link>
-            <span
-              className={`px-2.5 py-1 rounded-lg ${
-                summary.needsCare > 0
-                  ? "bg-rose-50 text-rose-700 border border-rose-200"
-                  : "bg-[#F4F4F5] text-[#71717A]"
-              }`}
-            >
-              미흡·보충 {summary.needsCare}명
-            </span>
+          {/* Visual progress bar */}
+          <div className="w-full h-2 bg-[#E4E4E7] rounded-full overflow-hidden">
+            <div
+              className="h-full bg-emerald-600 transition-all duration-300"
+              style={{ width: `${progressStats.pct}%` }}
+            />
           </div>
         </div>
       </section>
+
+      {/* ── Pre-Save Validation Warning Banner ── */}
+      {saveIssues.length > 0 && (
+        <section className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-4 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-[14px] font-black text-rose-900">
+                  아직 입력되지 않은 항목이 {saveIssues.length}명 있습니다!
+                </h2>
+                <p className="text-[12px] text-rose-800 mt-0.5">
+                  아래 학생들의 빠진 칸을 채워주시면 학부모 피드백 누락을 막을 수 있습니다.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaveIssues([])}
+              className="text-rose-500 hover:text-rose-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {saveIssues.map((iss) => (
+              <div
+                key={iss.studentId}
+                className="px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-[12px]"
+              >
+                <span className="font-black text-[#111113]">{iss.name}</span>
+                <span className="text-rose-700 font-bold ml-1.5">
+                  ({iss.items.join(" · ")} 미입력)
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyIncomplete(true);
+                setSaveIssues([]);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[12px] font-black cursor-pointer"
+            >
+              미입력 학생만 모아보기
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkSave(true)}
+              disabled={bulkSaving}
+              className="px-3.5 py-2 rounded-xl bg-white border border-rose-300 hover:border-rose-600 text-rose-900 text-[12px] font-bold cursor-pointer"
+            >
+              그래도 현재 입력분 먼저 저장하기
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* ── Collapsible Today TA Tasks Strip ── */}
       <section className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
@@ -710,7 +988,7 @@ export default function AdminTodayBoardPage() {
             className="flex items-center gap-2 text-[13px] font-black text-[#111113] cursor-pointer"
           >
             <ListChecks className="w-4 h-4" />
-            <span>오늘의 조교 업무 체크리스트</span>
+            <span>오늘의 조교 업무</span>
             <span className="px-2 py-0.5 rounded-full bg-[#111113] text-white text-[10.5px] font-bold">
               {doneTaskCount}/{todayTasks.length} 완료
             </span>
@@ -724,7 +1002,7 @@ export default function AdminTodayBoardPage() {
             href="/admin/ta-tasks"
             className="text-[12px] font-bold text-[#52525B] hover:text-[#111113]"
           >
-            전체 관리 →
+            업무 전체 관리 →
           </Link>
         </div>
 
@@ -732,7 +1010,7 @@ export default function AdminTodayBoardPage() {
           <div className="p-4 sm:px-5 space-y-3">
             {todayTasks.length === 0 ? (
               <p className="text-[12.5px] text-[#71717A]">
-                {formatKoreanShortDate(recordDate)}에 등록된 조교 업무가 아직 없습니다.
+                {formatKoreanShortDate(recordDate)}에 등록된 조교 업무가 없습니다.
               </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -745,7 +1023,7 @@ export default function AdminTodayBoardPage() {
                       task.is_done
                         ? "bg-[#FAFAFB] border-[#E4E4E7] text-[#A1A1AA] line-through"
                         : task.priority === "high"
-                          ? "bg-amber-50/70 border-amber-200 text-[#111113] hover:bg-amber-50"
+                          ? "bg-amber-50/70 border-amber-200 text-[#111113]"
                           : "bg-white border-[#E4E4E7] text-[#111113] hover:border-[#111113]"
                     }`}
                   >
@@ -756,20 +1034,13 @@ export default function AdminTodayBoardPage() {
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#52525B] no-underline">
+                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#52525B]">
                           {task.class_name}
                         </span>
-                        {task.priority === "high" && !task.is_done && (
-                          <span className="text-[10px] font-black text-amber-800">긴급</span>
-                        )}
-                        <span className="text-[12.5px] font-bold truncate">
-                          {task.title}
-                        </span>
+                        <span className="text-[12.5px] font-bold truncate">{task.title}</span>
                       </div>
                       {task.note && (
-                        <p className="text-[11px] text-[#71717A] mt-0.5 truncate no-underline">
-                          {task.note}
-                        </p>
+                        <p className="text-[11px] text-[#71717A] mt-0.5 truncate">{task.note}</p>
                       )}
                     </div>
                   </button>
@@ -783,7 +1054,7 @@ export default function AdminTodayBoardPage() {
                   type="text"
                   value={quickTaskText}
                   onChange={(e) => setQuickTaskText(e.target.value)}
-                  placeholder="오늘 조교 업무 빠른 추가 (예: 심학2 마더텅 2회 OMR 수거 및 미응시자 확인)"
+                  placeholder="오늘 조교 업무 빠른 추가..."
                   className="flex-1 px-3 py-2 rounded-xl border border-[#E4E4E7] text-[12.5px] bg-[#FAFAFB] focus:bg-white focus:border-[#111113] outline-none"
                 />
                 <button
@@ -800,107 +1071,145 @@ export default function AdminTodayBoardPage() {
         )}
       </section>
 
-      {/* ── Main Unified Single-Sheet Class Table ── */}
-      <section className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[#E4E4E7] flex flex-wrap items-center justify-between gap-3 bg-white">
-          <div className="flex items-center gap-2">
-            <ClipboardCheck className="w-4 h-4 text-[#111113]" />
-            <h2 className="text-[14.5px] font-black text-[#111113]">
-              학생별 출결 · 단어 · 이전 수업 과제 · 클리닉 통합 입력 ({filteredStudents.length}명)
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleMarkAllPresent}
-              disabled={bulkSaving || filteredStudents.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#D4D4D8] hover:border-[#111113] text-[12px] font-bold text-[#111113] bg-white disabled:opacity-40 cursor-pointer transition-colors"
-            >
-              <Users className="w-3.5 h-3.5" />
-              미체크 전원 출석
-            </button>
-            <button
-              type="button"
-              onClick={handleBulkSave}
-              disabled={bulkSaving || dirtyStudentIds.length === 0}
-              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-[12.5px] font-black transition-all cursor-pointer ${
-                dirtyStudentIds.length > 0
-                  ? "bg-[#111113] hover:bg-[#27272A] text-white shadow-sm"
-                  : "bg-[#F4F4F5] text-[#A1A1AA] cursor-not-allowed"
-              }`}
-            >
-              <Save className="w-3.5 h-3.5" />
-              {bulkSaving
-                ? "저장 중..."
-                : dirtyStudentIds.length > 0
-                  ? `변경사항 전체 일괄 저장 (${dirtyStudentIds.length}명)`
-                  : "저장됨"}
-            </button>
-          </div>
+      {/* ── Step-by-Step Zero-Miss Student Cards ── */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-black text-[#111113]">
+            학생별 입력 카드 ({visibleStudents.length}명)
+          </h2>
+          <button
+            type="button"
+            onClick={() => handleBulkSave(false)}
+            disabled={bulkSaving || dirtyStudentIds.length === 0}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-black transition-all cursor-pointer ${
+              dirtyStudentIds.length > 0
+                ? "bg-[#111113] hover:bg-[#27272A] text-white shadow-sm"
+                : "bg-[#E4E4E7] text-[#A1A1AA] cursor-not-allowed"
+            }`}
+          >
+            <Save className="w-4 h-4" />
+            {bulkSaving
+              ? "저장 중..."
+              : dirtyStudentIds.length > 0
+                ? `변경사항 ${dirtyStudentIds.length}명 일괄 저장`
+                : "모두 저장됨"}
+          </button>
         </div>
 
         {loading ? (
-          <div className="p-10 text-center text-[13px] text-[#71717A]">
+          <div className="bg-white border border-[#E4E4E7] rounded-2xl p-12 text-center text-[13px] text-[#71717A]">
             학생 명단과 오늘 수업 기록을 불러오는 중...
           </div>
-        ) : filteredStudents.length === 0 ? (
-          <div className="p-10 text-center text-[13px] text-[#71717A]">
-            선택한 반에 등록된 학생이 없습니다.
+        ) : visibleStudents.length === 0 ? (
+          <div className="bg-white border border-[#E4E4E7] rounded-2xl p-12 text-center space-y-2">
+            <p className="text-[14px] font-bold text-[#111113]">
+              {onlyIncomplete
+                ? "미입력 학생이 0명입니다! 모두 깔끔하게 완료되었습니다."
+                : "선택한 반에 등록된 학생이 없습니다."}
+            </p>
+            {onlyIncomplete && (
+              <button
+                type="button"
+                onClick={() => setOnlyIncomplete(false)}
+                className="px-3.5 py-1.5 rounded-lg bg-[#111113] text-white text-[12px] font-bold cursor-pointer"
+              >
+                전체 학생 다시 보기
+              </button>
+            )}
           </div>
         ) : (
-          <div className="divide-y divide-[#F1F1F4]">
-            {filteredStudents.map((stu) => {
+          <div className="space-y-3">
+            {visibleStudents.map((stu) => {
               const cls = normalizeClassName(stu.class_name);
               const saved = recordByStudentId.get(stu.id);
               const d = getRowDraft(stu.id);
               const isDirty = Boolean(drafts[stu.id]);
-              const isRetestNeeded = d.attendance !== "absent" && Number(d.vocab_score) < 90;
-              const isMakeupNeeded =
-                d.clinic_grade === "incomplete" ||
-                d.clinic_grade === "C" ||
-                d.attendance === "absent";
+              const isAbsent = d.attendance === "absent";
+              const validation = getRowValidation(d);
+              const allMissing = [...validation.missingRequired, ...validation.missingWarnings];
+              const qr = qrScoreByStudentId.get(stu.id);
+
+              const vocabNum = d.vocab_score.trim() === "" ? null : Number(d.vocab_score);
+              const isVocabSkipped = vocabNum === 0 && /미구매|미응시/.test(d.memo);
+              const needsRetest =
+                !isAbsent &&
+                vocabNum !== null &&
+                !Number.isNaN(vocabNum) &&
+                vocabNum < 90 &&
+                !isVocabSkipped;
+              const needsClinicFollowup =
+                !isAbsent && (d.clinic_grade === "C" || d.clinic_grade === "incomplete");
+
               const isPresetOpenHere = openPreset?.studentId === stu.id;
+              const hasIssueHighlight = saveIssues.some((i) => i.studentId === stu.id);
 
               return (
-                <div
+                <article
                   key={stu.id}
-                  className={`p-4 sm:px-5 transition-colors ${
-                    isDirty ? "bg-amber-50/40" : "bg-white hover:bg-[#FAFAFB]/70"
+                  className={`rounded-2xl border-2 transition-all overflow-hidden ${
+                    hasIssueHighlight
+                      ? "border-rose-400 bg-rose-50/20"
+                      : isDirty
+                        ? "border-[#111113] bg-white shadow-sm"
+                        : saved && validation.isComplete
+                          ? "border-emerald-200 bg-white"
+                          : "border-[#E4E4E7] bg-white"
                   }`}
                 >
-                  <div className="flex flex-col xl:flex-row xl:items-center gap-3">
-                    {/* Student identity */}
-                    <div className="flex items-center justify-between xl:w-[148px] shrink-0">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="px-2 py-0.5 rounded-md bg-[#F4F4F5] text-[#3F3F46] text-[11px] font-bold shrink-0">
-                          {cls}
+                  {/* Card Header */}
+                  <div
+                    className={`px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b ${
+                      saved && !isDirty && validation.isComplete
+                        ? "bg-emerald-50/60 border-emerald-100"
+                        : isDirty
+                          ? "bg-amber-50/60 border-amber-100"
+                          : "bg-[#FAFAFB] border-[#F1F1F4]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-md bg-[#111113] text-white text-[11px] font-black">
+                        {cls}
+                      </span>
+                      <span className="text-[15.5px] font-black text-[#111113]">{stu.name}</span>
+
+                      {saved && !isDirty && validation.isComplete ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
+                          <Check className="w-3 h-3" /> 입력 완료
                         </span>
-                        <span className="text-[14px] font-black text-[#111113] truncate">
-                          {stu.name}
+                      ) : allMissing.length > 0 ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-black">
+                          미입력: {allMissing.join(" · ")}
                         </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {isDirty ? (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black">
-                            수정됨
-                          </span>
-                        ) : saved ? (
-                          <span className="inline-flex items-center gap-0.5 text-[10.5px] font-bold text-emerald-700">
-                            <Check className="w-3 h-3" /> 저장
-                          </span>
-                        ) : (
-                          <span className="text-[10.5px] font-semibold text-[#A1A1AA]">
-                            미체크
-                          </span>
-                        )}
-                      </div>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 text-[11px] font-black">
+                          수정됨 (저장 필요)
+                        </span>
+                      )}
                     </div>
 
-                    {/* Controls row */}
-                    <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
-                      {/* 1. Attendance 4-pill */}
-                      <div className="lg:col-span-3 flex items-center gap-1">
+                    <div className="flex items-center gap-2">
+                      {isDirty && (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveSingle(stu, false)}
+                          disabled={savingId === stu.id}
+                          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#111113] hover:bg-[#27272A] text-white text-[12px] font-black cursor-pointer"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          {savingId === stu.id ? "저장 중..." : "이 학생 저장"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Body: Clear 1-2-3-4-5 Step Rows */}
+                  <div className="p-4 space-y-3">
+                    {/* STEP 1: Attendance */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
+                        ① 출결
+                      </span>
+                      <div className="flex-1 grid grid-cols-4 gap-1.5 max-w-[420px]">
                         {ATTENDANCE_OPTIONS.map((st) => {
                           const meta = ATTENDANCE_META[st];
                           const active = d.attendance === st;
@@ -910,7 +1219,7 @@ export default function AdminTodayBoardPage() {
                               type="button"
                               onClick={() => handleAttendanceClick(stu, st)}
                               title={active ? "다시 누르면 체크 해제" : meta.label}
-                              className={`flex-1 py-1.5 rounded-lg text-[11.5px] font-bold border transition-all cursor-pointer ${
+                              className={`py-2 rounded-xl text-[12.5px] font-black border transition-all cursor-pointer ${
                                 active
                                   ? st === "present"
                                     ? "bg-emerald-600 text-white border-emerald-600"
@@ -919,7 +1228,7 @@ export default function AdminTodayBoardPage() {
                                       : st === "early_leave"
                                         ? "bg-sky-600 text-white border-sky-600"
                                         : "bg-rose-600 text-white border-rose-600"
-                                  : "bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#111113]"
+                                  : "bg-white text-[#52525B] border-[#D4D4D8] hover:border-[#111113]"
                               }`}
                             >
                               {meta.label}
@@ -927,283 +1236,352 @@ export default function AdminTodayBoardPage() {
                           );
                         })}
                       </div>
+                    </div>
 
-                      {/* 2. Vocab score */}
-                      <div className="lg:col-span-2 flex items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-[#71717A] shrink-0">단어</span>
+                    {/* Absent Collapsed View */}
+                    {isAbsent ? (
+                      <div className="rounded-xl bg-rose-50/60 border border-rose-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-bold text-rose-800">
+                          결석 처리되었습니다. (단어 · 과제 · 클리닉 입력은 자동으로 생략됩니다)
+                        </span>
                         <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={d.vocab_score}
-                          onChange={(e) =>
-                            patchRow(stu.id, { vocab_score: Number(e.target.value) })
-                          }
-                          className={`w-16 px-2 py-1.5 rounded-lg border text-center text-[12.5px] font-black outline-none ${
-                            isRetestNeeded
-                              ? "border-amber-400 bg-amber-50 text-amber-800"
-                              : "border-[#E4E4E7] bg-white text-[#111113] focus:border-[#111113]"
-                          }`}
+                          type="text"
+                          value={d.memo}
+                          onChange={(e) => patchRow(stu.id, { memo: e.target.value })}
+                          placeholder="결석 사유·보강 메모 (선택)"
+                          className="flex-1 min-w-[200px] max-w-[360px] px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-[12px] outline-none"
                         />
-                        <span className="text-[11px] font-bold text-[#71717A]">점</span>
-                        {isRetestNeeded && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black shrink-0">
-                            재시
+                      </div>
+                    ) : (
+                      <>
+                        {/* STEP 2: Vocab Score */}
+                        <div className="space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
+                              ② 단어 점수
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 ${
+                                  d.vocab_score.trim() === ""
+                                    ? "border-dashed border-rose-300 bg-rose-50/40"
+                                    : needsRetest
+                                      ? "border-amber-400 bg-amber-50"
+                                      : "border-[#111113] bg-white"
+                                }`}
+                              >
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  placeholder="점수"
+                                  value={d.vocab_score}
+                                  onChange={(e) =>
+                                    patchRow(stu.id, { vocab_score: e.target.value })
+                                  }
+                                  className="w-16 text-center text-[15px] font-black bg-transparent outline-none tabular-nums"
+                                />
+                                <span className="text-[12px] font-bold text-[#71717A]">/ 100점</span>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => patchRow(stu.id, { vocab_score: "100" })}
+                                className="px-3 py-2 rounded-xl bg-[#F4F4F5] hover:bg-[#111113] hover:text-white text-[12px] font-bold text-[#111113] cursor-pointer transition-colors"
+                              >
+                                100점
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  patchRow(stu.id, {
+                                    vocab_score: "0",
+                                    memo: d.memo.includes("단어 미응시")
+                                      ? d.memo
+                                      : d.memo.trim()
+                                        ? `${d.memo.trim()} / 단어 미응시`
+                                        : "단어 미응시",
+                                  })
+                                }
+                                className="px-3 py-2 rounded-xl bg-[#F4F4F5] hover:bg-[#52525B] hover:text-white text-[12px] font-bold text-[#52525B] cursor-pointer transition-colors"
+                              >
+                                미응시 (0점)
+                              </button>
+
+                              {qr && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    patchRow(stu.id, { vocab_score: String(qr.score) })
+                                  }
+                                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-600 text-indigo-800 hover:text-white border border-indigo-200 text-[12px] font-black cursor-pointer transition-colors"
+                                >
+                                  <QrCode className="w-3.5 h-3.5" />
+                                  QR {qr.score}점 적용
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {needsRetest && (
+                            <div className="sm:ml-[100px] flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-300">
+                              <span className="text-[12px] font-black text-amber-900">
+                                ⚠ 90점 미만 (재시험 대상) → 재시험 일자 선택:
+                              </span>
+                              <input
+                                type="date"
+                                value={d.retest_date}
+                                onChange={(e) =>
+                                  patchRow(stu.id, { retest_date: e.target.value })
+                                }
+                                className={`px-2.5 py-1 rounded-lg border text-[12.5px] font-bold bg-white outline-none ${
+                                  d.retest_date ? "border-amber-400" : "border-rose-400"
+                                }`}
+                              />
+                              {d.retest_date && (
+                                <span className="text-[11.5px] font-black text-amber-800">
+                                  ({formatKoreanShortDate(d.retest_date)})
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* STEP 3: Previous Homework */}
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
+                            ③ 이전 과제
                           </span>
-                        )}
-                      </div>
+                          <div className="flex-1 grid grid-cols-4 gap-1.5 max-w-[420px]">
+                            {HOMEWORK_OPTIONS.map((hw) => {
+                              const active = d.homework_status === hw;
+                              return (
+                                <button
+                                  key={hw}
+                                  type="button"
+                                  onClick={() => patchRow(stu.id, { homework_status: hw })}
+                                  className={`py-2 rounded-xl text-[12.5px] font-black border transition-all cursor-pointer ${
+                                    active
+                                      ? hw === "done"
+                                        ? "bg-[#111113] text-white border-[#111113]"
+                                        : hw === "none"
+                                          ? "bg-[#52525B] text-white border-[#52525B]"
+                                          : "bg-rose-600 text-white border-rose-600"
+                                      : "bg-white text-[#52525B] border-[#D4D4D8] hover:border-[#111113]"
+                                  }`}
+                                >
+                                  {HOMEWORK_META[hw].label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
-                      {/* 3. Previous Homework */}
-                      <div className="lg:col-span-3 flex items-center gap-1">
-                        <span className="text-[11px] font-bold text-[#71717A] mr-0.5 shrink-0">
-                          과제
-                        </span>
-                        {HOMEWORK_OPTIONS.map((hw) => {
-                          const active = d.homework_status === hw;
-                          return (
-                            <button
-                              key={hw}
-                              type="button"
-                              onClick={() => patchRow(stu.id, { homework_status: hw })}
-                              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                                active
-                                  ? hw === "done"
-                                    ? "bg-[#111113] text-white border-[#111113]"
-                                    : hw === "none"
-                                      ? "bg-[#52525B] text-white border-[#52525B]"
-                                      : "bg-rose-600 text-white border-rose-600"
-                                  : "bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#111113]"
-                              }`}
-                            >
-                              {HOMEWORK_META[hw].label}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* 4. Clinic Grade */}
-                      <div className="lg:col-span-3 flex items-center gap-1">
-                        <span className="text-[11px] font-bold text-[#71717A] mr-0.5 shrink-0">
-                          클리닉
-                        </span>
-                        {CLINIC_OPTIONS.map((gr) => {
-                          const active = d.clinic_grade === gr;
-                          const short = gr === "incomplete" ? "미완" : gr;
-                          return (
-                            <button
-                              key={gr}
-                              type="button"
-                              onClick={() => patchRow(stu.id, { clinic_grade: gr })}
-                              title={CLINIC_GRADE_META[gr].label}
-                              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                                active
-                                  ? gr === "A"
-                                    ? "bg-emerald-600 text-white border-emerald-600"
+                        {/* STEP 4: Clinic Grade + 4 Follow-up Options (when C or incomplete) */}
+                        <div className="space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
+                              ④ 클리닉
+                            </span>
+                            <div className="flex-1 grid grid-cols-4 gap-1.5 max-w-[460px]">
+                              {CLINIC_OPTIONS.map((gr) => {
+                                const active = d.clinic_grade === gr;
+                                const label =
+                                  gr === "A"
+                                    ? "A 우수"
                                     : gr === "B"
-                                      ? "bg-[#111113] text-white border-[#111113]"
-                                      : "bg-rose-600 text-white border-rose-600"
-                                  : "bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#111113]"
-                              }`}
-                            >
-                              {short}
-                            </button>
-                          );
-                        })}
-                      </div>
+                                      ? "B 양호"
+                                      : gr === "C"
+                                        ? "C 미흡"
+                                        : "미완료";
+                                return (
+                                  <button
+                                    key={gr}
+                                    type="button"
+                                    onClick={() => patchRow(stu.id, { clinic_grade: gr })}
+                                    className={`py-2 rounded-xl text-[12.5px] font-black border transition-all cursor-pointer ${
+                                      active
+                                        ? gr === "A"
+                                          ? "bg-emerald-600 text-white border-emerald-600"
+                                          : gr === "B"
+                                            ? "bg-[#111113] text-white border-[#111113]"
+                                            : "bg-rose-600 text-white border-rose-600"
+                                        : "bg-white text-[#52525B] border-[#D4D4D8] hover:border-[#111113]"
+                                    }`}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
 
-                      {/* 5. Single row save button */}
-                      <div className="lg:col-span-1 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => handleSaveSingle(stu)}
-                          disabled={savingId === stu.id || !isDirty}
-                          className={`px-3 py-1.5 rounded-lg text-[11.5px] font-bold transition-colors cursor-pointer ${
-                            isDirty
-                              ? "bg-[#111113] text-white hover:bg-[#27272A]"
-                              : "bg-[#F4F4F5] text-[#A1A1AA] cursor-not-allowed"
-                          }`}
-                        >
-                          {savingId === stu.id ? "..." : "저장"}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                          {needsClinicFollowup && (
+                            <div className="sm:ml-[100px] p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                              <div className="text-[12px] font-black text-amber-950">
+                                ⚠ 클리닉 {d.clinic_grade === "incomplete" ? "미완료" : "C등급"} → 보완 방식을 선택해 주세요 (필수)
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {CLINIC_FOLLOWUP_OPTIONS.map((opt) => {
+                                  const selected = d.followup_plan === opt.key;
+                                  return (
+                                    <button
+                                      key={opt.key}
+                                      type="button"
+                                      onClick={() =>
+                                        patchRow(stu.id, { followup_plan: opt.key })
+                                      }
+                                      className={`px-3 py-1.5 rounded-xl text-[12px] font-black border transition-all cursor-pointer ${
+                                        selected
+                                          ? "bg-[#111113] text-white border-[#111113]"
+                                          : "bg-white text-amber-950 border-amber-300 hover:border-[#111113]"
+                                      }`}
+                                    >
+                                      {selected ? "✓ " : ""}
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
 
-                  {/* Secondary inline row: Memo + Quick Preset Buttons + Retest/Makeup Dates when needed */}
-                  <div className="mt-2.5 xl:pl-[160px] flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={d.memo}
-                      onChange={(e) => patchRow(stu.id, { memo: e.target.value })}
-                      placeholder="현장 메모 (입력 시 학부모 피드백에 자연스럽게 자동 반영)"
-                      className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAFB] focus:bg-white focus:border-[#111113] text-[12px] outline-none"
-                    />
+                                {d.followup_plan === "custom_date" && (
+                                  <div className="inline-flex items-center gap-1.5 ml-1">
+                                    <input
+                                      type="date"
+                                      value={d.makeup_date}
+                                      onChange={(e) =>
+                                        patchRow(stu.id, { makeup_date: e.target.value })
+                                      }
+                                      className={`px-2.5 py-1 rounded-lg border text-[12.5px] font-bold bg-white outline-none ${
+                                        d.makeup_date ? "border-[#111113]" : "border-rose-500"
+                                      }`}
+                                    />
+                                    {d.makeup_date && (
+                                      <span className="text-[11.5px] font-black text-amber-900">
+                                        ({formatKoreanShortDate(d.makeup_date)})
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenPreset(
-                          isPresetOpenHere && openPreset?.category === "homework"
-                            ? null
-                            : { studentId: stu.id, category: "homework" }
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] hover:border-[#111113] bg-white text-[11px] font-bold text-[#3F3F46] cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      과제 문구
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenPreset(
-                          isPresetOpenHere && openPreset?.category === "clinic"
-                            ? null
-                            : { studentId: stu.id, category: "clinic" }
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] hover:border-[#111113] bg-white text-[11px] font-bold text-[#3F3F46] cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      클리닉 문구
-                    </button>
+                        {/* STEP 5: Memo + Quick Phrase Chips */}
+                        <div className="space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
+                              ⑤ 현장 메모
+                            </span>
+                            <div className="flex-1 flex flex-wrap items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={d.memo}
+                                onChange={(e) => patchRow(stu.id, { memo: e.target.value })}
+                                placeholder="특이사항이나 칭찬/보완 메모 (입력 시 학부모 피드백에 자연 반영)"
+                                className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] focus:bg-white focus:border-[#111113] text-[12.5px] outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenPreset(
+                                    isPresetOpenHere && openPreset?.category === "homework"
+                                      ? null
+                                      : { studentId: stu.id, category: "homework" }
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[#D4D4D8] hover:border-[#111113] bg-white text-[11.5px] font-bold text-[#3F3F46] cursor-pointer"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                과제 문구
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenPreset(
+                                    isPresetOpenHere && openPreset?.category === "clinic"
+                                      ? null
+                                      : { studentId: stu.id, category: "clinic" }
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[#D4D4D8] hover:border-[#111113] bg-white text-[11.5px] font-bold text-[#3F3F46] cursor-pointer"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                클리닉 문구
+                              </button>
+                            </div>
+                          </div>
 
-                    {isRetestNeeded && (
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
-                        <span>재시일</span>
-                        <input
-                          type="date"
-                          value={d.retest_date}
-                          onChange={(e) =>
-                            patchRow(stu.id, { retest_date: e.target.value })
-                          }
-                          className="bg-transparent outline-none font-bold"
-                        />
-                      </label>
+                          {isPresetOpenHere && openPreset && (
+                            <div className="sm:ml-[100px] p-3 rounded-xl bg-[#FAFAFB] border border-[#E4E4E7] space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11.5px] font-black text-[#111113]">
+                                  {openPreset.category === "homework"
+                                    ? "자주 쓰는 과제 문구 (클릭하여 추가/해제)"
+                                    : "자주 쓰는 클리닉 문구 (클릭하여 추가/해제)"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenPreset(null)}
+                                  className="text-[#71717A] hover:text-[#111113] cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {[
+                                  ...(openPreset.category === "homework"
+                                    ? DEFAULT_HOMEWORK_PRESETS
+                                    : DEFAULT_CLINIC_PRESETS),
+                                  ...customPresets[openPreset.category],
+                                ].map((phrase) => {
+                                  const selected = d.memo.includes(phrase);
+                                  return (
+                                    <button
+                                      key={phrase}
+                                      type="button"
+                                      onClick={() => toggleMemoPhrase(stu.id, phrase)}
+                                      className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium border text-left transition-colors cursor-pointer ${
+                                        selected
+                                          ? "bg-[#111113] text-white border-[#111113]"
+                                          : "bg-white text-[#3F3F46] border-[#E4E4E7] hover:border-[#111113]"
+                                      }`}
+                                    >
+                                      {selected ? "✓ " : "+ "}
+                                      {phrase}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </>
                     )}
-
-                    {isMakeupNeeded && (
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
-                        <span>보충일</span>
-                        <input
-                          type="date"
-                          value={d.makeup_date}
-                          onChange={(e) =>
-                            patchRow(stu.id, { makeup_date: e.target.value })
-                          }
-                          className="bg-transparent outline-none font-bold"
-                        />
-                      </label>
-                    )}
                   </div>
-
-                  {/* Preset picker drawer */}
-                  {isPresetOpenHere && openPreset && (
-                    <div className="mt-2 xl:ml-[160px] p-3 rounded-xl bg-[#FAFAFB] border border-[#E4E4E7] space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11.5px] font-black text-[#111113]">
-                          {openPreset.category === "homework"
-                            ? "자주 쓰는 과제 문구 (클릭하여 추가/해제)"
-                            : "자주 쓰는 클리닉 문구 (클릭하여 추가/해제)"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setOpenPreset(null)}
-                          className="text-[#71717A] hover:text-[#111113] cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {[
-                          ...(openPreset.category === "homework"
-                            ? DEFAULT_HOMEWORK_PRESETS
-                            : DEFAULT_CLINIC_PRESETS),
-                          ...customPresets[openPreset.category],
-                        ].map((phrase) => {
-                          const selected = d.memo.includes(phrase);
-                          return (
-                            <button
-                              key={phrase}
-                              type="button"
-                              onClick={() => toggleMemoPhrase(stu.id, phrase)}
-                              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium border text-left transition-colors cursor-pointer ${
-                                selected
-                                  ? "bg-[#111113] text-white border-[#111113]"
-                                  : "bg-white text-[#3F3F46] border-[#E4E4E7] hover:border-[#111113]"
-                              }`}
-                            >
-                              {selected ? "✓ " : "+ "}
-                              {phrase}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                </article>
               );
             })}
           </div>
         )}
       </section>
 
-      {/* ── Sticky Floating Bulk Save Bar when dirty rows exist ── */}
+      {/* ── Sticky Floating Bulk Save Button ── */}
       {dirtyStudentIds.length > 0 && (
         <div className="fixed bottom-16 md:bottom-5 right-4 sm:right-6 z-40">
           <button
             type="button"
-            onClick={handleBulkSave}
+            onClick={() => handleBulkSave(false)}
             disabled={bulkSaving}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#111113] hover:bg-[#27272A] text-white text-[13.5px] font-black shadow-xl border border-white/15 cursor-pointer transition-transform active:scale-95"
           >
             <Save className="w-4 h-4" />
             {bulkSaving
-              ? "일괄 저장 중..."
+              ? "저장 중..."
               : `변경사항 ${dirtyStudentIds.length}명 한 번에 저장`}
           </button>
         </div>
       )}
-
-      {/* ── Quick Bottom Shortcuts ── */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Link
-          href="/admin/clinic?tab=feedback"
-          className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#E4E4E7] hover:border-[#111113] transition-colors"
-        >
-          <div>
-            <p className="text-[13px] font-black text-[#111113]">학부모 피드백 · 순차 문자 발송</p>
-            <p className="text-[11.5px] text-[#71717A] mt-0.5">
-              오늘 입력한 출결·단어·OMR로 자동 생성 &amp; 원클릭 전송
-            </p>
-          </div>
-          <MessageSquare className="w-5 h-5 text-[#111113] shrink-0" />
-        </Link>
-        <Link
-          href="/admin/publish"
-          className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#E4E4E7] hover:border-[#111113] transition-colors"
-        >
-          <div>
-            <p className="text-[13px] font-black text-[#111113]">수업 배포 통합 작성기</p>
-            <p className="text-[11.5px] text-[#71717A] mt-0.5">
-              과제 공지 + 해설지 PDF + 복습 영상을 한 번에 게시
-            </p>
-          </div>
-          <Send className="w-5 h-5 text-[#111113] shrink-0" />
-        </Link>
-        <Link
-          href="/admin/onboarding"
-          className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#E4E4E7] hover:border-[#111113] transition-colors"
-        >
-          <div>
-            <p className="text-[13px] font-black text-[#111113]">신규생 3초 등록 · 안내문자</p>
-            <p className="text-[11.5px] text-[#71717A] mt-0.5">
-              데스크 카톡 붙여넣기 → 학부모·학생 안내문자 즉시 생성
-            </p>
-          </div>
-          <Users className="w-5 h-5 text-[#111113] shrink-0" />
-        </Link>
-      </section>
     </div>
   );
 }

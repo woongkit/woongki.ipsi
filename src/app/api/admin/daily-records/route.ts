@@ -100,13 +100,7 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
       : existing?.retest_completed ?? false;
   const finalRetestReason =
     retest_reason !== undefined ? String(retest_reason).trim() : existing?.retest_reason ?? "";
-  const autoSummon =
-    finalAttendance === "absent" ||
-    finalHw === "partial" ||
-    finalHw === "missing" ||
-    finalGrade === "C" ||
-    finalGrade === "incomplete" ||
-    (finalRetestReq && !finalRetestDone);
+  const autoSummon = false;
 
   const finalRetestDate =
     retest_date !== undefined
