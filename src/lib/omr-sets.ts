@@ -1215,6 +1215,27 @@ export const OMR_EXAM_SETS: OmrExamSet[] = [
       { num: 10, answer: 5, points: 10, type: "빈칸 추론", source: "ANTIFREEZE! DAY 02 12번 변형", rationale: "습관으로 만들고 싶은 행동의 편리성(how convenient an activity is ~)에 주목해야 함" },
     ],
   },
+  {
+    key: "gyoha1-w2-weekly",
+    shortTitle: "교하1 2주차 주간테스트",
+    title: "[교하1] 윈터 2주차 주간테스트 (10문항)",
+    subtitle: "어법끝 UNIT 01 (Pt 01–04) · ANTIFREEZE! DAY 01–02 혼합 · 100점 만점",
+    targetClasses: ["교하1", "심학1"],
+    defaultClass: "교하1",
+    supportsDayFilter: false,
+    questions: [
+      { num: 1, answer: 3, points: 10, type: "어법 선택", source: "어법끝 UNIT 01 Pt 01–03", rationale: "(A) 주어 The sudden rise(단수) → has / (B) 선행사 teachers(복수) → explain / (C) 장소 부사구 도치 복수 주어 → sit" },
+      { num: 2, answer: 4, points: 10, type: "밑줄 어법", source: "어법끝 UNIT 01 Pt 03–04", rationale: "④ nearly half of the water(불가산 단수) → are를 is로 수정" },
+      { num: 3, answer: 2, points: 10, type: "옳은 문장 묶음", source: "어법끝 UNIT 01 종합", rationale: "(a), (c), (e)가 옳음. (b) were written / (d) have been" },
+      { num: 4, answer: 5, points: 10, type: "어색한 문장", source: "어법끝 UNIT 01 Pt 04", rationale: "⑤ Each of + 복수명사 주어는 단수 취급 → requires" },
+      { num: 5, answer: 1, points: 10, type: "부분표현·동명사", source: "어법끝 UNIT 01 Pt 04", rationale: "(A) 70% of the information(불가산 단수) → is / (B) 동명사 주어 reviewing ~ → helps" },
+      { num: 6, answer: 2, points: 10, type: "문맥 어휘", source: "ANTIFREEZE! DAY 01 01번 변형", rationale: "personal(개인적인) - persuade(설득하다) - identify(공감하다)" },
+      { num: 7, answer: 4, points: 10, type: "내용 불일치", source: "ANTIFREEZE! DAY 01 01번 변형", rationale: "④ 청중은 논리적 주장 자체보다 화자(you)와 먼저 유대감을 형성함" },
+      { num: 8, answer: 3, points: 10, type: "부적절 어휘", source: "ANTIFREEZE! DAY 01 02번 변형", rationale: "③ 나이가 들어도 식습관에 유연성(flexibility)이 있음 → rigidity를 flexibility로 수정" },
+      { num: 9, answer: 1, points: 10, type: "요약문 완성", source: "ANTIFREEZE! DAY 01 02번 변형", rationale: "뇌의 적응력(adaptability) 덕분에 반복된 노출(exposure)을 통해 미각 선호를 바꿀 수 있음" },
+      { num: 10, answer: 5, points: 10, type: "빈칸 추론", source: "ANTIFREEZE! DAY 02 12번 변형", rationale: "습관으로 만들고 싶은 행동의 편리성(how convenient an activity is ~)에 주목해야 함" },
+    ],
+  },
 ];
 
 export function getOmrExamSet(key?: string | null): OmrExamSet | undefined {
