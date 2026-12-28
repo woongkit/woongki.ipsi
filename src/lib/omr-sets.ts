@@ -258,6 +258,105 @@ const MT_G2_MINI_02_QUESTIONS: OmrQuestion[] = [
   }
 ];
 
+const MT_G2_MINI_03_QUESTIONS: OmrQuestion[] = [
+  {
+    "num": 1,
+    "answer": 4,
+    "points": 2,
+    "type": "글의 목적",
+    "source": "2024년 10월 18번",
+    "rationale": "인턴십 프로그램에 3명을 추가 고용하여 추가 예산 배분을 요청하려고 (request an additional budget allocation)"
+  },
+  {
+    "num": 2,
+    "answer": 4,
+    "points": 3,
+    "type": "함축 의미",
+    "source": "2025년 10월 21번",
+    "rationale": "④ 맛 민감도 차이(non-tasters vs. super-tasters)가 개인의 식습관과 행동 양상을 형성할 수 있음"
+  },
+  {
+    "num": 3,
+    "answer": 3,
+    "points": 2,
+    "type": "글의 주제",
+    "source": "2025년 9월 23번",
+    "rationale": "③ 방사선·우주 파편·유지 보수 비용 때문에 우주에 태양광 패널을 설치하는 것이 비현실적인 이유"
+  },
+  {
+    "num": 4,
+    "answer": 2,
+    "points": 2,
+    "type": "글의 제목",
+    "source": "2026년 9월 24번",
+    "rationale": "② Raising Media Awareness: Noticing Intended Manipulations (앱·알고리즘의 의도된 설계 알아차리기)"
+  },
+  {
+    "num": 5,
+    "answer": 3,
+    "points": 2,
+    "type": "안내문 불일치",
+    "source": "2025년 3월 27번",
+    "rationale": "③ Payment: $100 (Lunch provided) — 점심 식사가 제공됨"
+  },
+  {
+    "num": 6,
+    "answer": 2,
+    "points": 2,
+    "type": "어법",
+    "source": "2025년 6월 29번",
+    "rationale": "② has → have (복수 주어 The forms or objects에 수일치)"
+  },
+  {
+    "num": 7,
+    "answer": 4,
+    "points": 2,
+    "type": "빈칸 추론",
+    "source": "2026학년도 수능 33번",
+    "rationale": "④ have been consulted in the design process (설계 과정에서 의견을 들려주었을 때 새 건물 만족도 상승)"
+  },
+  {
+    "num": 8,
+    "answer": 1,
+    "points": 2,
+    "type": "빈칸 추론",
+    "source": "2026년 6월 31번",
+    "rationale": "① evolving uses (동일한 도시 기반 시설이 시대 변화에 따라 진화하는 용도를 지원함)"
+  },
+  {
+    "num": 9,
+    "answer": 4,
+    "points": 2,
+    "type": "무관한 문장",
+    "source": "2025학년도 수능 35번",
+    "rationale": "④ 합리적 가격의 숙박·현지 식당 성장 내용은 자동차가 스포츠 관광에 미친 영향과 무관"
+  },
+  {
+    "num": 10,
+    "answer": 1,
+    "points": 2,
+    "type": "요약문 완성",
+    "source": "2026년 3월 40번",
+    "rationale": "① (A) exploration (탐구) · (B) precede (앞서다)"
+  },
+  {
+    "num": 11,
+    "answer": 3,
+    "points": 2,
+    "type": "장문 제목",
+    "source": "2025년 10월 41번",
+    "rationale": "③ Harmony of Contrasts: What We Don't Know About Muscles (대립 요소들이 역설적 조화를 이루는 근육)"
+  },
+  {
+    "num": 12,
+    "answer": 5,
+    "points": 3,
+    "type": "장문 어휘",
+    "source": "2025년 10월 42번",
+    "rationale": "⑤ (e) exclude → need/require (대립 요소들은 서로 배제하는 것이 아니라 필요로 함)"
+  }
+];
+
 const ANTIFREEZE_VOL1_QUESTIONS: OmrQuestion[] = [
   {
     "num": 1,
@@ -1161,6 +1260,16 @@ export const OMR_EXAM_SETS: OmrExamSet[] = [
     defaultClass: "심학2",
     supportsDayFilter: false,
     questions: MT_G2_MINI_02_QUESTIONS,
+  },
+  {
+    key: "mt-g2-mini-03",
+    shortTitle: "마더텅 고2 미니모고 3회",
+    title: "[심학2] 마더텅 고2 미니모고 3회차",
+    subtitle: "2027 마더텅 20분 미니모의고사 고2 영어 · 12문항 (26점 만점 · 12/28 과제)",
+    targetClasses: ["심학2"],
+    defaultClass: "심학2",
+    supportsDayFilter: false,
+    questions: MT_G2_MINI_03_QUESTIONS,
   },
   {
     key: "antifreeze-vol1",
