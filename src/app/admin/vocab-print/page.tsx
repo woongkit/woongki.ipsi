@@ -12,8 +12,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-react";
-import { getLocalTodayIso, WK_CLASSES } from "@/lib/classes";
-import { formatKoreanShortDate } from "@/lib/wk-ops";
+import { getLocalTodayIso, normalizeClassName, WK_CLASSES } from "@/lib/classes";
+import { formatKoreanShortDate, getScheduledVocabRange } from "@/lib/wk-ops";
 import {
   buildWordMapFromQuestions,
   formatDayRangeLabel,
@@ -99,8 +99,37 @@ export default function AdminVocabPrintPage() {
   const [origin, setOrigin] = useState("https://woongki-ipsi.vercel.app");
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.location.origin) {
+    if (typeof window === "undefined") return;
+    if (window.location.origin) {
       setOrigin(window.location.origin);
+    }
+    const sp = new URLSearchParams(window.location.search);
+    const clsParam = sp.get("class");
+    const fromParam = Number(sp.get("from"));
+    const toParam = Number(sp.get("to"));
+    const tierParam = sp.get("tier");
+
+    if (clsParam) {
+      const norm = normalizeClassName(clsParam, "");
+      if (norm && CLASS_OPTIONS.includes(norm)) {
+        setClassName(norm);
+      }
+    }
+    if (!Number.isNaN(fromParam) && fromParam >= 1 && fromParam <= 50) {
+      const endDay =
+        !Number.isNaN(toParam) && toParam >= 1 && toParam <= 50 ? toParam : fromParam;
+      const s = Math.min(fromParam, endDay);
+      const e = Math.max(fromParam, endDay);
+      setFromDay(s);
+      setToDay(e);
+      setSelectedDays(makeRange(s, e));
+    }
+    if (tierParam === "main" || tierParam === "re1" || tierParam === "re2") {
+      setSelectedTiers({
+        main: tierParam === "main",
+        re1: tierParam === "re1",
+        re2: tierParam === "re2",
+      });
     }
   }, []);
 
@@ -429,6 +458,38 @@ export default function AdminVocabPrintPage() {
                   ({selectedDays.length}개 Day · {poolWords.length}단어)
                 </span>
               </span>
+            </div>
+
+            {/* Per-Class Scheduled Range Quick Buttons */}
+            <div className="flex flex-wrap items-center gap-1.5 bg-indigo-50/70 border border-indigo-200 rounded-xl px-3 py-2 text-xs">
+              <span className="font-black text-indigo-900 mr-1">
+                {formatKoreanShortDate(testDate) || testDate} 반별 단어시험 범위:
+              </span>
+              {WK_CLASSES.map((c) => {
+                const sched = getScheduledVocabRange(c.id, testDate);
+                if (!sched) return null;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setClassName(c.id);
+                      setFromDay(sched.fromDay);
+                      setToDay(sched.toDay);
+                      setSelectedDays(makeRange(sched.fromDay, sched.toDay));
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border text-[11.5px] font-bold transition-colors cursor-pointer ${
+                      className === c.id &&
+                      fromDay === sched.fromDay &&
+                      toDay === sched.toDay
+                        ? "bg-indigo-700 text-white border-indigo-700"
+                        : "bg-white text-indigo-950 border-indigo-200 hover:border-indigo-600"
+                    }`}
+                  >
+                    {c.id} · {sched.label.replace(/^워마\s*/, "")}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Start ~ End Dropdowns + Quick Presets */}

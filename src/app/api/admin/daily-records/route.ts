@@ -34,6 +34,7 @@ type RecordInput = {
   week_label?: string;
   attendance?: string;
   vocab_score?: number;
+  vocab_range?: string | null;
   homework_status?: string;
   clinic_grade?: string;
   retest_required?: boolean;
@@ -62,6 +63,7 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     week_label,
     attendance,
     vocab_score,
+    vocab_range,
     homework_status,
     clinic_grade,
     retest_required,
@@ -86,6 +88,12 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     vocab_score !== undefined
       ? Math.max(0, Math.min(100, Number(vocab_score)))
       : existing?.vocab_score ?? 100;
+  const finalVocabRange =
+    vocab_range !== undefined
+      ? typeof vocab_range === "string" && vocab_range.trim()
+        ? vocab_range.trim()
+        : null
+      : existing?.vocab_range ?? null;
   const finalHw = homework_status ?? existing?.homework_status ?? "done";
   const finalGrade = clinic_grade ?? existing?.clinic_grade ?? "A";
   const finalRetestReq =
@@ -165,6 +173,7 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     week_label: week_label!,
     attendance: finalAttendance,
     vocab_score: finalVocab,
+    vocab_range: finalVocabRange,
     homework_status: finalHw,
     clinic_grade: finalGrade,
     retest_required: finalRetestReq,

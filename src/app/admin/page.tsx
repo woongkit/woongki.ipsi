@@ -5,6 +5,7 @@ import Link from "next/link";
 import toast from "react-hot-toast";
 import {
   AlertTriangle,
+  BookOpen,
   Calendar,
   Check,
   CheckCircle2,
@@ -38,6 +39,7 @@ import {
   applyClinicFollowupToMemo,
   ATTENDANCE_META,
   AttendanceStatus,
+  buildVocabPrintHref,
   CLINIC_FOLLOWUP_OPTIONS,
   CLINIC_GRADE_META,
   ClinicFollowupPlan,
@@ -46,10 +48,12 @@ import {
   detectClinicFollowup,
   formatKoreanShortDate,
   getRetestStatusMeta,
+  getScheduledVocabRange,
   getStudentDateStatus,
   HOMEWORK_META,
   HomeworkStatus,
   isRetestTargetRecord,
+  resolveRecordVocabRange,
   WkStudentRow,
 } from "@/lib/wk-ops";
 
@@ -110,6 +114,7 @@ interface MissingVocabQrItem {
 interface RowDraft {
   attendance: AttendanceStatus | null;
   vocab_score: string; // "" means NOT ENTERED YET
+  vocab_range: string;
   homework_status: HomeworkStatus | null;
   clinic_grade: ClinicGrade | null;
   followup_plan: ClinicFollowupPlan;
@@ -399,6 +404,10 @@ export default function AdminTodayBoardPage() {
 
   function getRowDraft(studentId: string): RowDraft {
     if (drafts[studentId]) return drafts[studentId];
+    const stu = students.find((s) => s.id === studentId);
+    const defaultRange = stu
+      ? getScheduledVocabRange(normalizeClassName(stu.class_name), recordDate)?.label || ""
+      : "";
     const rec = recordByStudentId.get(studentId);
     if (rec) {
       const detectedPlan =
@@ -408,6 +417,7 @@ export default function AdminTodayBoardPage() {
       return {
         attendance: rec.attendance,
         vocab_score: String(rec.vocab_score),
+        vocab_range: resolveRecordVocabRange(rec) || defaultRange,
         homework_status: rec.homework_status,
         clinic_grade: rec.clinic_grade,
         followup_plan: detectedPlan,
@@ -418,11 +428,11 @@ export default function AdminTodayBoardPage() {
     }
     // ZERO FAKE DEFAULTS: unentered student starts truly blank
     // Exception: on a student's exact first day, previous homework is naturally "none"
-    const stu = students.find((s) => s.id === studentId);
     const isFirstDay = stu ? getStudentDateStatus(stu, recordDate).status === "first_day" : false;
     return {
       attendance: null,
       vocab_score: "",
+      vocab_range: defaultRange,
       homework_status: isFirstDay ? "none" : null,
       clinic_grade: null,
       followup_plan: "",
@@ -482,6 +492,10 @@ export default function AdminTodayBoardPage() {
       week_label: weekLabel,
       attendance: d.attendance!,
       vocab_score: isAbsent ? 0 : score,
+      vocab_range:
+        d.vocab_range.trim() ||
+        getScheduledVocabRange(normalizeClassName(stu.class_name), recordDate)?.label ||
+        null,
       homework_status: isAbsent ? "none" : hw,
       clinic_grade: grade,
       retest_required: isAbsent ? true : !isVocabSkipped && score < 90,
@@ -953,12 +967,14 @@ export default function AdminTodayBoardPage() {
       `[${dateLabel} 당일 단어 재시험 대상자 · 전체 반 (${todayCrossClassRetests.length}명)]`,
       ...pendingList.map((e) => {
         const cls = normalizeClassName(e.rec.class_name);
+        const range = resolveRecordVocabRange(e.rec);
+        const rangePart = range ? ` · ${range}` : "";
         const tag = e.meta.isSecondAttempt
           ? "재재시"
           : e.rec.attendance === "absent"
             ? "결석 보충"
             : `${formatKoreanShortDate(e.rec.record_date)} 1차 ${e.rec.vocab_score}점`;
-        return `• [${cls}] ${e.stu.name} (${tag})`;
+        return `• [${cls}] ${e.stu.name}${rangePart} (${tag})`;
       }),
     ];
     if (doneList.length > 0) {
@@ -1057,6 +1073,47 @@ export default function AdminTodayBoardPage() {
             <p className="text-[12.5px] text-[#71717A] mt-1">
               학생 카드마다 <strong>① 출결 → ② 단어 → ③ 이전 과제 → ④ 클리닉</strong> 순서대로 누르고 일괄 저장하세요.
             </p>
+            {(() => {
+              const targetClasses =
+                selectedClass === "today"
+                  ? dayInfo.classIds.length > 0
+                    ? dayInfo.classIds
+                    : WK_CLASSES.map((c) => c.id)
+                  : selectedClass === "all"
+                    ? WK_CLASSES.map((c) => c.id)
+                    : [selectedClass];
+              const rangeChips = targetClasses
+                .map((cid) => ({
+                  cid,
+                  sched: getScheduledVocabRange(cid, recordDate),
+                }))
+                .filter((x): x is { cid: string; sched: NonNullable<typeof x.sched> } => Boolean(x.sched));
+              if (rangeChips.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <span className="inline-flex items-center gap-1 text-[11.5px] font-black text-indigo-900">
+                    <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+                    {formatKoreanShortDate(recordDate)} 단어시험 범위:
+                  </span>
+                  {rangeChips.map(({ cid, sched }) => (
+                    <Link
+                      key={cid}
+                      href={buildVocabPrintHref({
+                        className: cid,
+                        rangeLabel: sched.label,
+                        tier: "main",
+                      })}
+                      title="클릭해 해당 범위 단어시험지 출력"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11.5px] font-bold text-indigo-900 transition-colors"
+                    >
+                      <span className="font-black">{cid}</span>
+                      <span>{sched.label}</span>
+                      <Printer className="w-3 h-3 text-indigo-600" />
+                    </Link>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1364,6 +1421,12 @@ export default function AdminTodayBoardPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {todayCrossClassRetests.map(({ rec, stu, meta }) => {
                     const cls = normalizeClassName(rec.class_name);
+                    const vocabRange = resolveRecordVocabRange(rec);
+                    const printHref = buildVocabPrintHref({
+                      className: cls,
+                      rangeLabel: vocabRange,
+                      tier: meta.isSecondAttempt ? "re2" : "re1",
+                    });
                     const scoreVal =
                       quickRetestScores[rec.id] ??
                       (meta.isSecondAttempt
@@ -1392,6 +1455,12 @@ export default function AdminTodayBoardPage() {
                             <span className="text-[13.5px] font-black text-[#111113]">
                               {stu.name}
                             </span>
+                            {vocabRange && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 text-[10.5px] font-black">
+                                <BookOpen className="w-2.5 h-2.5" />
+                                {vocabRange}
+                              </span>
+                            )}
                             {rec.retest_completed ? (
                               <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
                                 완료 ✓
@@ -1419,6 +1488,14 @@ export default function AdminTodayBoardPage() {
 
                         {!rec.retest_completed ? (
                           <div className="flex items-center gap-1.5 shrink-0">
+                            <Link
+                              href={printHref}
+                              title={`${vocabRange || "단어"} 시험지 출력`}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white border border-[#D4D4D8] hover:border-[#111113] text-[10.5px] font-bold text-[#3F3F46]"
+                            >
+                              <Printer className="w-3 h-3" />
+                              출력
+                            </Link>
                             <div className="flex items-center gap-1 bg-white border border-[#D4D4D8] rounded-lg px-2 py-1 text-xs">
                               <span className="text-[10.5px] font-bold text-[#71717A]">
                                 {meta.isSecondAttempt ? "재재시" : "재시"}
@@ -2061,6 +2138,16 @@ export default function AdminTodayBoardPage() {
                               className="px-2 py-1 rounded-lg border border-rose-300 bg-white text-[11.5px] font-bold text-[#111113]"
                             />
                           )}
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-900">
+                            <span>단어 범위:</span>
+                            <input
+                              type="text"
+                              value={d.vocab_range}
+                              onChange={(e) => patchRow(stu.id, { vocab_range: e.target.value })}
+                              placeholder="예: 워마 Day 04–06"
+                              className="w-28 px-2 py-1 rounded-lg border border-rose-200 bg-white text-[11.5px] font-bold text-[#111113]"
+                            />
+                          </label>
                           <label className="inline-flex items-center gap-1.5 ml-auto text-[11px] font-bold text-rose-900">
                             <span>단어 보충일:</span>
                             <input
@@ -2103,6 +2190,19 @@ export default function AdminTodayBoardPage() {
                                 />
                                 <span className="text-[12px] font-bold text-[#71717A]">/ 100점</span>
                               </div>
+
+                              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/40 text-[12px]">
+                                <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <input
+                                  type="text"
+                                  value={d.vocab_range}
+                                  onChange={(e) =>
+                                    patchRow(stu.id, { vocab_range: e.target.value })
+                                  }
+                                  placeholder="범위 (예: 워마 Day 07–09)"
+                                  className="w-28 bg-transparent font-bold text-indigo-950 outline-none placeholder:font-normal placeholder:text-indigo-400"
+                                />
+                              </label>
 
                               <button
                                 type="button"

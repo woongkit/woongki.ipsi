@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Calendar,
   Check,
   CheckCircle2,
@@ -20,6 +21,7 @@ import {
   MessageSquare,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Send,
@@ -40,6 +42,7 @@ import {
   applyClinicFollowupToMemo,
   buildAutoWeeklyFeedback,
   buildSmsUrl,
+  buildVocabPrintHref,
   CLINIC_FOLLOWUP_OPTIONS,
   CLINIC_GRADE_META,
   ClinicFollowupPlan,
@@ -56,6 +59,7 @@ import {
   HomeworkStatus,
   isRetestTargetRecord,
   isVocabNotTaken,
+  resolveRecordVocabRange,
   RetestBucket,
   RetestStatusMeta,
   WkStudentRow,
@@ -79,6 +83,7 @@ interface ClinicDraft {
 }
 
 interface RetestDraft {
+  vocab_range: string;
   retest_date: string;
   retest_score: string;
   retest2_date: string;
@@ -521,12 +526,14 @@ export default function AdminClinicHubPage() {
       `[${dateLabel} 당일 단어 재시험 대상자 · 전체 반 (${todayScheduledRetestEntries.length}명)]`,
       ...pendingItems.map((e) => {
         const cls = normalizeClassName(e.rec.class_name);
+        const range = resolveRecordVocabRange(e.rec);
+        const rangePart = range ? ` · ${range}` : "";
         const tag = e.meta.isSecondAttempt
           ? "재재시"
           : e.rec.attendance === "absent"
             ? "결석 보충"
             : `${formatKoreanShortDate(e.rec.record_date)} 1차 ${e.rec.vocab_score}점`;
-        return `• [${cls}] ${e.stu.name} (${tag})`;
+        return `• [${cls}] ${e.stu.name}${rangePart} (${tag})`;
       }),
     ];
     if (doneItems.length > 0) {
@@ -543,6 +550,7 @@ export default function AdminClinicHubPage() {
   function getRetestDraft(rec: DailyRecord): RetestDraft {
     if (retestDrafts[rec.id]) return retestDrafts[rec.id];
     return {
+      vocab_range: resolveRecordVocabRange(rec),
       retest_date: rec.retest_date || "",
       retest_score: rec.retest_score !== null && rec.retest_score !== undefined ? String(rec.retest_score) : "",
       retest2_date: rec.retest2_date || "",
@@ -585,6 +593,7 @@ export default function AdminClinicHubPage() {
           class_name: rec.class_name,
           record_date: rec.record_date,
           week_label: rec.week_label,
+          vocab_range: d.vocab_range.trim() || null,
           retest_required: true,
           retest_date: d.retest_date || null,
           retest_score: parsedScore,
@@ -1008,6 +1017,12 @@ export default function AdminClinicHubPage() {
                 (score2Num !== null && score2Num >= 90);
               const needsReason = d.retest_completed && !passedByScore;
               const needsDateHighlight = meta.bucket === "needs_schedule";
+              const effectiveRange = d.vocab_range.trim() || resolveRecordVocabRange(rec);
+              const printHref = buildVocabPrintHref({
+                className: rec.class_name,
+                rangeLabel: effectiveRange,
+                tier: meta.isSecondAttempt ? "re2" : "re1",
+              });
 
               return (
                 <div
@@ -1025,6 +1040,12 @@ export default function AdminClinicHubPage() {
                       <span className="text-xs text-slate-500 tabular-nums">
                         {rec.week_label} ({formatKoreanShortDate(rec.record_date) || rec.record_date})
                       </span>
+                      {effectiveRange && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-black">
+                          <BookOpen className="w-3 h-3" />
+                          {effectiveRange}
+                        </span>
+                      )}
 
                       {rec.attendance === "absent" ? (
                         <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
@@ -1077,6 +1098,26 @@ export default function AdminClinicHubPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <label className="flex items-center gap-1.5 border border-indigo-200 rounded-lg px-2 py-1 bg-indigo-50/40">
+                        <span className="text-[11px] font-bold text-indigo-700 shrink-0">범위</span>
+                        <input
+                          type="text"
+                          value={d.vocab_range}
+                          onChange={(e) => patchRetest(rec, { vocab_range: e.target.value })}
+                          placeholder="예: 워마 Day 04–06"
+                          className="w-28 bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                        />
+                      </label>
+
+                      <Link
+                        href={printHref}
+                        title={`${effectiveRange || "단어"} 재시험지 출력`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-slate-900 text-slate-700 hover:text-slate-900 text-[11px] font-bold"
+                      >
+                        <Printer className="w-3 h-3" />
+                        출력
+                      </Link>
+
                       <label
                         className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 border ${
                           needsDateHighlight && !failedFirstRetest

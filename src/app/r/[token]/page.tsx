@@ -15,6 +15,7 @@ import {
   formatKoreanShortDate,
   HOMEWORK_META,
   isVocabNotTaken,
+  resolveRecordVocabRange,
   type DailyRecord,
 } from "@/lib/wk-ops";
 import {
@@ -194,6 +195,7 @@ export default async function ParentMobileReportPage({
     .sort((a, b) => a.record_date.localeCompare(b.record_date));
   const clinicRecordsDesc = [...clinicRecordsAsc].reverse();
   const latestRec = clinicRecordsDesc[0] || null;
+  const latestVocabRange = resolveRecordVocabRange(latestRec);
   const latestWeekLabel = latestRec?.week_label || "최근 학습";
   const latestVocabSkipped = isVocabNotTaken(latestRec);
   const latestIsSecondRetest = Boolean(
@@ -327,7 +329,9 @@ export default async function ParentMobileReportPage({
           </div>
 
           <div className="p-4 border-b border-[#E9EBEF]">
-            <p className="text-[11px] font-bold text-[#71717A]">1차 단어 테스트</p>
+            <p className="text-[11px] font-bold text-[#71717A]">
+              1차 단어 테스트{latestVocabRange ? ` · ${latestVocabRange}` : ""}
+            </p>
             <div className="flex items-baseline gap-1.5 mt-1">
               <p className="text-[22px] font-black text-[#111113]">
                 {!latestRec

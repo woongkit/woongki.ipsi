@@ -13,6 +13,7 @@ export interface DailyRecord {
   week_label: string;  // e.g. '12월 3주차'
   attendance: AttendanceStatus;
   vocab_score: number; // 0~100
+  vocab_range?: string | null; // e.g. '워마 Day 04–06'
   homework_status: HomeworkStatus;
   clinic_grade: ClinicGrade;
   retest_required: boolean;
@@ -169,6 +170,109 @@ export function formatClinicFollowupLabel(
     return d ? `${d} 보완 예정` : "보완 요일 지정";
   }
   return "";
+}
+
+const VOCAB_CURRICULUM_ANCHORS: Record<
+  string,
+  { firstTestDate: string; classDays: number[]; daysPerSession: number }
+> = {
+  심학2: { firstTestDate: "2026-12-21", classDays: [1, 3], daysPerSession: 3 },
+  심학1: { firstTestDate: "2026-12-22", classDays: [2, 4], daysPerSession: 3 },
+  심학3: { firstTestDate: "2026-12-22", classDays: [2, 6], daysPerSession: 3 },
+  교하1: { firstTestDate: "2026-12-26", classDays: [3, 6], daysPerSession: 3 },
+};
+
+function padTwo(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/**
+ * Compute the scheduled WordMaster 수능 2000 range (e.g. "워마 Day 04–06")
+ * for a given class and session date based on the winter-term curriculum cadence.
+ */
+export function getScheduledVocabRange(
+  className: string,
+  dateIso: string
+): { label: string; fromDay: number; toDay: number; sessionIndex: number } | null {
+  if (!dateIso || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return null;
+  const norm = normalizeClassName(className);
+  const anchor = VOCAB_CURRICULUM_ANCHORS[norm];
+  if (!anchor || dateIso < anchor.firstTestDate) return null;
+
+  const [sy, sm, sd] = anchor.firstTestDate.split("-").map(Number);
+  const [ey, em, ed] = dateIso.split("-").map(Number);
+  const cur = new Date(Date.UTC(sy, sm - 1, sd));
+  const end = new Date(Date.UTC(ey, em - 1, ed));
+
+  let sessionCount = 0;
+  let guard = 0;
+  while (cur.getTime() <= end.getTime() && guard < 400) {
+    if (anchor.classDays.includes(cur.getUTCDay())) {
+      sessionCount += 1;
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    guard += 1;
+  }
+
+  if (sessionCount <= 0) return null;
+  const sessionIndex = sessionCount - 1;
+  const rawFrom = sessionIndex * anchor.daysPerSession + 1;
+  const fromDay = ((rawFrom - 1) % 50) + 1;
+  const toDay = Math.min(50, fromDay + anchor.daysPerSession - 1);
+  const label =
+    fromDay === toDay
+      ? `워마 Day ${padTwo(fromDay)}`
+      : `워마 Day ${padTwo(fromDay)}–${padTwo(toDay)}`;
+  return { label, fromDay, toDay, sessionIndex };
+}
+
+export function parseVocabDayRange(
+  text?: string | null
+): { fromDay: number; toDay: number } | null {
+  if (!text) return null;
+  const rangeMatch = text.match(/Day\s*0?(\d{1,2})\s*[~–\-]\s*(?:Day\s*)?0?(\d{1,2})/i);
+  if (rangeMatch) {
+    const a = Math.max(1, Math.min(50, Number(rangeMatch[1])));
+    const b = Math.max(1, Math.min(50, Number(rangeMatch[2])));
+    return { fromDay: Math.min(a, b), toDay: Math.max(a, b) };
+  }
+  const singleMatch = text.match(/Day\s*0?(\d{1,2})/i);
+  if (singleMatch) {
+    const d = Math.max(1, Math.min(50, Number(singleMatch[1])));
+    return { fromDay: d, toDay: d };
+  }
+  return null;
+}
+
+/**
+ * Resolve the effective word test / retest range for a daily_record.
+ * Prefers explicit DB `vocab_range`, falling back to the class's scheduled curriculum range.
+ */
+export function resolveRecordVocabRange(
+  rec?: Pick<DailyRecord, "class_name" | "record_date" | "vocab_range"> | null
+): string {
+  if (!rec) return "";
+  if (rec.vocab_range && rec.vocab_range.trim()) {
+    return rec.vocab_range.trim();
+  }
+  return getScheduledVocabRange(rec.class_name, rec.record_date)?.label || "";
+}
+
+export function buildVocabPrintHref(params: {
+  className?: string;
+  rangeLabel?: string;
+  tier?: "main" | "re1" | "re2";
+}): string {
+  const sp = new URLSearchParams();
+  if (params.className) sp.set("class", normalizeClassName(params.className));
+  const parsed = parseVocabDayRange(params.rangeLabel);
+  if (parsed) {
+    sp.set("from", String(parsed.fromDay));
+    sp.set("to", String(parsed.toDay));
+  }
+  if (params.tier) sp.set("tier", params.tier);
+  const qs = sp.toString();
+  return qs ? `/admin/vocab-print?${qs}` : "/admin/vocab-print";
 }
 
 export type RetestBucket = "needs_schedule" | "pending" | "completed";
