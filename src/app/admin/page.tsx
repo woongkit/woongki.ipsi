@@ -20,6 +20,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Save,
   Sparkles,
   Users,
@@ -44,9 +45,11 @@ import {
   DailyRecord,
   detectClinicFollowup,
   formatKoreanShortDate,
+  getRetestStatusMeta,
   getStudentDateStatus,
   HOMEWORK_META,
   HomeworkStatus,
+  isRetestTargetRecord,
   WkStudentRow,
 } from "@/lib/wk-ops";
 
@@ -216,6 +219,11 @@ export default function AdminTodayBoardPage() {
   const [missingHomeworkOmr, setMissingHomeworkOmr] = useState<MissingHomeworkOmrItem[]>([]);
   const [missingVocabQr, setMissingVocabQr] = useState<MissingVocabQrItem[]>([]);
   const [loadingMissing, setLoadingMissing] = useState(false);
+
+  // Collapsible Today's Cross-Class Word Retest strip (반 상관 X)
+  const [todayRetestOpen, setTodayRetestOpen] = useState(true);
+  const [quickRetestScores, setQuickRetestScores] = useState<Record<string, string>>({});
+  const [savingQuickRetestId, setSavingQuickRetestId] = useState<string | null>(null);
 
   // Quick memo presets
   const [openPreset, setOpenPreset] = useState<{
@@ -897,6 +905,139 @@ export default function AdminTodayBoardPage() {
     toast.success(`단어 QR 미제출 안내를 복사했습니다.`);
   }
 
+  // Cross-class (반 상관 X) today's scheduled retests + global needs-schedule count
+  const { todayCrossClassRetests, needsScheduleTotalCount } = useMemo(() => {
+    const stuMap = new Map<string, WkStudentRow>();
+    for (const s of students) stuMap.set(s.id, s);
+
+    const todayList: Array<{
+      rec: DailyRecord;
+      stu: WkStudentRow;
+      meta: ReturnType<typeof getRetestStatusMeta>;
+    }> = [];
+    let needsSched = 0;
+
+    for (const rec of records) {
+      if (!isRetestTargetRecord(rec)) continue;
+      const stu = stuMap.get(rec.student_id);
+      if (!stu) continue;
+      const meta = getRetestStatusMeta(rec, recordDate);
+      if (meta.bucket === "needs_schedule") needsSched += 1;
+      if (meta.isScheduledOnDate) {
+        todayList.push({ rec, stu, meta });
+      }
+    }
+
+    todayList.sort(
+      (a, b) =>
+        Number(a.rec.retest_completed) - Number(b.rec.retest_completed) ||
+        normalizeClassName(a.rec.class_name).localeCompare(normalizeClassName(b.rec.class_name)) ||
+        a.stu.name.localeCompare(b.stu.name, "ko") ||
+        b.rec.record_date.localeCompare(a.rec.record_date)
+    );
+
+    return { todayCrossClassRetests: todayList, needsScheduleTotalCount: needsSched };
+  }, [students, records, recordDate]);
+
+  const todayCrossClassPendingCount = useMemo(
+    () => todayCrossClassRetests.filter((e) => !e.rec.retest_completed).length,
+    [todayCrossClassRetests]
+  );
+
+  async function handleCopyTodayCrossClassRetests() {
+    if (todayCrossClassRetests.length === 0) return;
+    const dateLabel = formatKoreanShortDate(recordDate) || recordDate;
+    const pendingList = todayCrossClassRetests.filter((e) => !e.rec.retest_completed);
+    const doneList = todayCrossClassRetests.filter((e) => e.rec.retest_completed);
+    const lines = [
+      `[${dateLabel} 당일 단어 재시험 대상자 · 전체 반 (${todayCrossClassRetests.length}명)]`,
+      ...pendingList.map((e) => {
+        const cls = normalizeClassName(e.rec.class_name);
+        const tag = e.meta.isSecondAttempt
+          ? "재재시"
+          : e.rec.attendance === "absent"
+            ? "결석 보충"
+            : `${formatKoreanShortDate(e.rec.record_date)} 1차 ${e.rec.vocab_score}점`;
+        return `• [${cls}] ${e.stu.name} (${tag})`;
+      }),
+    ];
+    if (doneList.length > 0) {
+      lines.push(
+        `— 완료 (${doneList.length}명): ${doneList
+          .map((e) => `[${normalizeClassName(e.rec.class_name)}] ${e.stu.name}`)
+          .join(", ")}`
+      );
+    }
+    await navigator.clipboard.writeText(lines.join("\n"));
+    toast.success(`${dateLabel} 당일 단어 재시험 명단을 복사했습니다.`);
+  }
+
+  async function handleQuickSaveRetestScore(
+    rec: DailyRecord,
+    stu: WkStudentRow,
+    isSecondAttempt: boolean
+  ) {
+    const raw = (quickRetestScores[rec.id] ?? "").trim();
+    if (raw === "") {
+      toast.error("재시험 점수를 먼저 입력해 주세요.");
+      return;
+    }
+    const score = Math.max(0, Math.min(100, Number(raw)));
+    if (Number.isNaN(score)) {
+      toast.error("올바른 숫자를 입력해 주세요.");
+      return;
+    }
+    const passed = score >= 90;
+    setSavingQuickRetestId(rec.id);
+    try {
+      const payload = isSecondAttempt
+        ? {
+            student_id: rec.student_id,
+            class_name: rec.class_name,
+            record_date: rec.record_date,
+            week_label: rec.week_label,
+            retest_required: true,
+            retest2_date: rec.retest2_date || recordDate,
+            retest2_score: score,
+            retest_completed: passed,
+          }
+        : {
+            student_id: rec.student_id,
+            class_name: rec.class_name,
+            record_date: rec.record_date,
+            week_label: rec.week_label,
+            retest_required: true,
+            retest_date: rec.retest_date || recordDate,
+            retest_score: score,
+            retest_completed: passed,
+          };
+
+      const res = await fetch("/api/admin/daily-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "저장 실패");
+        return;
+      }
+      setRecords((prev) => prev.map((r) => (r.id === json.record.id ? json.record : r)));
+      setQuickRetestScores((prev) => {
+        const next = { ...prev };
+        delete next[rec.id];
+        return next;
+      });
+      toast.success(
+        passed
+          ? `${stu.name} ${score}점 통과 · 재시험 완료 처리됨`
+          : `${stu.name} ${score}점 저장됨 (90점 미만 · 재시험 관리에서 재재시 일정 설정 가능)`
+      );
+    } finally {
+      setSavingQuickRetestId(null);
+    }
+  }
+
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 space-y-5">
       {/* ── Top Date / Class Selector & Progress Header ── */}
@@ -1134,6 +1275,196 @@ export default function AdminTodayBoardPage() {
               그래도 현재 입력분 먼저 저장하기
             </button>
           </div>
+        </section>
+      )}
+
+      {/* ── Today's Cross-Class Word Retest Roster (반 상관 X) ── */}
+      {(todayCrossClassRetests.length > 0 || needsScheduleTotalCount > 0) && (
+        <section className="bg-white border-2 border-indigo-200 rounded-2xl overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 border-b border-indigo-100">
+            <button
+              type="button"
+              onClick={() => setTodayRetestOpen((o) => !o)}
+              className="flex items-center gap-2 flex-wrap text-[13px] font-black text-indigo-950 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4 text-indigo-700" />
+              <span>{formatKoreanShortDate(recordDate)} 당일 단어 재시험 대상자</span>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-700 text-white text-[10.5px] font-black">
+                전체 반 · 반 상관 X
+              </span>
+              {todayCrossClassRetests.length > 0 ? (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-black tabular-nums ${
+                    todayCrossClassPendingCount > 0
+                      ? "bg-rose-100 text-rose-700"
+                      : "bg-emerald-100 text-emerald-700"
+                  }`}
+                >
+                  {todayCrossClassPendingCount > 0
+                    ? `미완료 ${todayCrossClassPendingCount}/${todayCrossClassRetests.length}명`
+                    : `전원 완료 (${todayCrossClassRetests.length}명)`}
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800 text-[10.5px] font-bold">
+                  당일 예정 0명
+                </span>
+              )}
+              {needsScheduleTotalCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10.5px] font-black tabular-nums">
+                  일정 조율 필요 {needsScheduleTotalCount}명
+                </span>
+              )}
+              {todayRetestOpen ? (
+                <ChevronUp className="w-4 h-4 text-indigo-600" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-indigo-600" />
+              )}
+            </button>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {todayCrossClassRetests.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopyTodayCrossClassRetests}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-300 hover:border-indigo-600 text-indigo-900 text-[11px] font-bold cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  명단 복사
+                </button>
+              )}
+              <Link
+                href="/admin/clinic?tab=retest"
+                className="text-[11.5px] font-bold text-indigo-800 hover:text-indigo-950"
+              >
+                단어 재시험 관리 →
+              </Link>
+            </div>
+          </div>
+
+          {todayRetestOpen && (
+            <div className="p-4 sm:px-5">
+              {todayCrossClassRetests.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#52525B]">
+                  <span>
+                    {formatKoreanShortDate(recordDate)}에 예정된 단어 재시험 대상자(전체 반)가 없습니다.
+                    {needsScheduleTotalCount > 0 && (
+                      <strong className="text-amber-800 ml-1">
+                        일정 조율이 필요한 학생이 {needsScheduleTotalCount}명 있습니다.
+                      </strong>
+                    )}
+                  </span>
+                  <Link
+                    href="/admin/clinic?tab=retest"
+                    className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-black hover:bg-amber-200"
+                  >
+                    일정 조율하러 가기 →
+                  </Link>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {todayCrossClassRetests.map(({ rec, stu, meta }) => {
+                    const cls = normalizeClassName(rec.class_name);
+                    const scoreVal =
+                      quickRetestScores[rec.id] ??
+                      (meta.isSecondAttempt
+                        ? rec.retest2_score !== null && rec.retest2_score !== undefined
+                          ? String(rec.retest2_score)
+                          : ""
+                        : rec.retest_score !== null && rec.retest_score !== undefined
+                          ? String(rec.retest_score)
+                          : "");
+                    return (
+                      <div
+                        key={rec.id}
+                        className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 ${
+                          rec.retest_completed
+                            ? "bg-emerald-50/40 border-emerald-200"
+                            : meta.isSecondAttempt
+                              ? "bg-rose-50/50 border-rose-200"
+                              : "bg-indigo-50/30 border-indigo-200"
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-md bg-[#111113] text-white text-[10.5px] font-black">
+                              {cls}
+                            </span>
+                            <span className="text-[13.5px] font-black text-[#111113]">
+                              {stu.name}
+                            </span>
+                            {rec.retest_completed ? (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
+                                완료 ✓
+                              </span>
+                            ) : meta.isSecondAttempt ? (
+                              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10.5px] font-black">
+                                재재시
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[10.5px] font-black">
+                                미완료
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#52525B] tabular-nums">
+                            {formatKoreanShortDate(rec.record_date)} 수업 ·{" "}
+                            {rec.attendance === "absent"
+                              ? "결석 단어 보충"
+                              : `1차 ${rec.vocab_score}점`}
+                            {meta.failedFirstRetest &&
+                              rec.retest_score !== null &&
+                              ` → 1차 재시 ${rec.retest_score}점`}
+                          </p>
+                        </div>
+
+                        {!rec.retest_completed ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1 bg-white border border-[#D4D4D8] rounded-lg px-2 py-1 text-xs">
+                              <span className="text-[10.5px] font-bold text-[#71717A]">
+                                {meta.isSecondAttempt ? "재재시" : "재시"}
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={scoreVal}
+                                onChange={(e) =>
+                                  setQuickRetestScores((prev) => ({
+                                    ...prev,
+                                    [rec.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="점수"
+                                className="w-11 text-center font-black text-[#111113] focus:outline-none tabular-nums"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={savingQuickRetestId === rec.id}
+                              onClick={() =>
+                                handleQuickSaveRetestScore(rec, stu, meta.isSecondAttempt)
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
+                            >
+                              {savingQuickRetestId === rec.id ? "..." : "저장"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11.5px] font-black text-emerald-700 tabular-nums">
+                            {rec.retest2_score !== null && rec.retest2_score !== undefined
+                              ? `재재시 ${rec.retest2_score}점`
+                              : rec.retest_score !== null && rec.retest_score !== undefined
+                                ? `재시 ${rec.retest_score}점`
+                                : "완료됨"}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 

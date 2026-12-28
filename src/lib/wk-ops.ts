@@ -171,6 +171,154 @@ export function formatClinicFollowupLabel(
   return "";
 }
 
+export type RetestBucket = "needs_schedule" | "pending" | "completed";
+
+export interface RetestStatusMeta {
+  bucket: RetestBucket;
+  scheduledDate: string | null;
+  isSecondAttempt: boolean;
+  failedFirstRetest: boolean;
+  isScheduledOnDate: boolean;
+  isDueTodayPending: boolean;
+  isOverdue: boolean;
+}
+
+export function isRetestTargetRecord(rec: DailyRecord): boolean {
+  return Boolean(
+    rec.retest_required || (rec.attendance !== "absent" && rec.vocab_score < 90)
+  );
+}
+
+/**
+ * Classify a word-retest daily record into 3 operational buckets:
+ * - "needs_schedule": incomplete and missing an active scheduled date (or failed 1st retest without a retest2_date)
+ * - "pending": incomplete with a scheduled date (today / overdue / upcoming)
+ * - "completed": retest_completed === true
+ */
+export function getRetestStatusMeta(
+  rec: DailyRecord,
+  referenceDate: string
+): RetestStatusMeta {
+  const failedFirstRetest =
+    rec.retest_score !== null &&
+    rec.retest_score !== undefined &&
+    rec.retest_score < 90;
+
+  const hasRetest2 = Boolean(
+    (rec.retest2_date && rec.retest2_date.trim()) ||
+      (rec.retest2_score !== null && rec.retest2_score !== undefined)
+  );
+  const isSecondAttempt = failedFirstRetest || hasRetest2;
+
+  let scheduledDate: string | null = null;
+  if (rec.retest2_date && rec.retest2_date.trim()) {
+    scheduledDate = rec.retest2_date.trim();
+  } else if (failedFirstRetest) {
+    // Legacy compatibility: if retest_date was already moved forward past record_date to >= referenceDate
+    // before retest2_date existed, treat it as the scheduled date; otherwise re-retest needs scheduling.
+    if (
+      !rec.retest_completed &&
+      rec.retest_date &&
+      rec.retest_date > rec.record_date &&
+      rec.retest_date >= referenceDate
+    ) {
+      scheduledDate = rec.retest_date.trim();
+    } else if (rec.retest_completed && rec.retest_date && rec.retest_date.trim()) {
+      scheduledDate = rec.retest_date.trim();
+    } else {
+      scheduledDate = null;
+    }
+  } else if (rec.retest_date && rec.retest_date.trim()) {
+    scheduledDate = rec.retest_date.trim();
+  }
+
+  const bucket: RetestBucket = rec.retest_completed
+    ? "completed"
+    : !scheduledDate
+      ? "needs_schedule"
+      : "pending";
+
+  const isDueTodayPending = !rec.retest_completed && scheduledDate === referenceDate;
+  const isScheduledOnDate =
+    scheduledDate === referenceDate ||
+    (rec.retest_completed &&
+      ((rec.retest2_date || null) === referenceDate ||
+        (!rec.retest2_date && (rec.retest_date || null) === referenceDate)));
+  const isOverdue =
+    !rec.retest_completed &&
+    Boolean(scheduledDate && scheduledDate < referenceDate);
+
+  return {
+    bucket,
+    scheduledDate,
+    isSecondAttempt,
+    failedFirstRetest,
+    isScheduledOnDate,
+    isDueTodayPending,
+    isOverdue,
+  };
+}
+
+export function compareRetestEntries(
+  a: { rec: DailyRecord; meta: RetestStatusMeta; studentName: string },
+  b: { rec: DailyRecord; meta: RetestStatusMeta; studentName: string },
+  referenceDate: string
+): number {
+  const bucketRank: Record<RetestBucket, number> = {
+    needs_schedule: 0,
+    pending: 1,
+    completed: 2,
+  };
+  if (bucketRank[a.meta.bucket] !== bucketRank[b.meta.bucket]) {
+    return bucketRank[a.meta.bucket] - bucketRank[b.meta.bucket];
+  }
+
+  if (a.meta.bucket === "needs_schedule") {
+    // Most recent test/absence date first, then class, then name
+    return (
+      b.rec.record_date.localeCompare(a.rec.record_date) ||
+      normalizeClassName(a.rec.class_name).localeCompare(normalizeClassName(b.rec.class_name)) ||
+      a.studentName.localeCompare(b.studentName, "ko")
+    );
+  }
+
+  if (a.meta.bucket === "pending") {
+    // Tier 0: Due today (referenceDate), Tier 1: Overdue (most recent missed date first), Tier 2: Upcoming (soonest first)
+    const getTier = (d: string | null) => {
+      if (!d) return 3;
+      if (d === referenceDate) return 0;
+      if (d < referenceDate) return 1;
+      return 2;
+    };
+    const ta = getTier(a.meta.scheduledDate);
+    const tb = getTier(b.meta.scheduledDate);
+    if (ta !== tb) return ta - tb;
+
+    if (ta === 1 && a.meta.scheduledDate && b.meta.scheduledDate) {
+      const cmp = b.meta.scheduledDate.localeCompare(a.meta.scheduledDate);
+      if (cmp !== 0) return cmp;
+    } else if (ta === 2 && a.meta.scheduledDate && b.meta.scheduledDate) {
+      const cmp = a.meta.scheduledDate.localeCompare(b.meta.scheduledDate);
+      if (cmp !== 0) return cmp;
+    }
+
+    return (
+      b.rec.record_date.localeCompare(a.rec.record_date) ||
+      normalizeClassName(a.rec.class_name).localeCompare(normalizeClassName(b.rec.class_name)) ||
+      a.studentName.localeCompare(b.studentName, "ko")
+    );
+  }
+
+  // completed: most recent test/completion date first
+  const dateA = a.meta.scheduledDate || a.rec.record_date;
+  const dateB = b.meta.scheduledDate || b.rec.record_date;
+  return (
+    dateB.localeCompare(dateA) ||
+    b.rec.record_date.localeCompare(a.rec.record_date) ||
+    a.studentName.localeCompare(b.studentName, "ko")
+  );
+}
+
 /**
  * Parse various Korean/ISO first-day strings ("2026-12-28", "12/28(월)", "12월 28일", "1/4")
  * into canonical "YYYY-MM-DD" ISO date string.

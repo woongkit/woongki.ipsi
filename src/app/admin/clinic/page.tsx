@@ -3,7 +3,29 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { ArrowLeft, Calendar, Check, ChevronRight, ClipboardCheck, Copy, ExternalLink, Link2, MessageSquare, Pencil, Plus, RefreshCw, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  ClipboardCheck,
+  Clock,
+  Copy,
+  ExternalLink,
+  Link2,
+  MessageSquare,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,15 +44,20 @@ import {
   CLINIC_GRADE_META,
   ClinicFollowupPlan,
   ClinicGrade,
+  compareRetestEntries,
   DailyRecord,
   detectClinicFollowup,
   formatKoreanPhone,
   formatKoreanShortDate,
+  getRetestStatusMeta,
   getSmsByteLength,
   getStudentDateStatus,
   HOMEWORK_META,
   HomeworkStatus,
+  isRetestTargetRecord,
   isVocabNotTaken,
+  RetestBucket,
+  RetestStatusMeta,
   WkStudentRow,
 } from "@/lib/wk-ops";
 import {
@@ -119,7 +146,10 @@ export default function AdminClinicHubPage() {
     body: string;
   } | null>(null);
   const [smsSending, setSmsSending] = useState(false);
-  const [retestOnlyPending, setRetestOnlyPending] = useState(false);
+  const [retestStatusFilter, setRetestStatusFilter] = useState<"all" | RetestBucket>("all");
+  const [retestClassFilter, setRetestClassFilter] = useState<string>("all");
+  const [showCompletedBucket, setShowCompletedBucket] = useState(true);
+  const todayIso = useMemo(() => getLocalTodayIso(), []);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [variantOffsets, setVariantOffsets] = useState<Record<string, number>>({});
@@ -414,30 +444,101 @@ export default function AdminClinicHubPage() {
     }
   }
 
-  // Retest records (< 90 points)
-  const retestRecords = useMemo(() => {
-    return records
-      .filter((r) => r.retest_required || (r.attendance !== "absent" && r.vocab_score < 90))
-      .filter((r) => {
-        const cls = normalizeClassName(r.class_name);
-        if (selectedClass === "today") {
-          return dayInfo.classIds.length === 0 ? true : dayInfo.classIds.includes(cls);
-        }
-        return selectedClass === "all" ? true : cls === selectedClass;
-      })
-      .filter((r) => (retestOnlyPending ? !r.retest_completed : true))
-      .sort((a, b) => Number(a.retest_completed) - Number(b.retest_completed) || b.record_date.localeCompare(a.record_date));
-  }, [records, selectedClass, retestOnlyPending, dayInfo]);
+  // Retest entries across ALL classes with 3-bucket classification & sorting
+  const studentById = useMemo(() => {
+    const map = new Map<string, WkStudentRow>();
+    for (const s of students) map.set(s.id, s);
+    return map;
+  }, [students]);
+
+  const allRetestEntries = useMemo(() => {
+    const list: Array<{
+      rec: DailyRecord;
+      stu: WkStudentRow;
+      meta: RetestStatusMeta;
+      studentName: string;
+    }> = [];
+    for (const rec of records) {
+      if (!isRetestTargetRecord(rec)) continue;
+      const stu = studentById.get(rec.student_id);
+      if (!stu) continue;
+      list.push({
+        rec,
+        stu,
+        meta: getRetestStatusMeta(rec, recordDate),
+        studentName: stu.name,
+      });
+    }
+    return list;
+  }, [records, studentById, recordDate]);
+
+  // Cross-class (반 상관 X) retest roster scheduled on recordDate (defaults to today)
+  const todayScheduledRetestEntries = useMemo(() => {
+    return allRetestEntries
+      .filter((e) => e.meta.isScheduledOnDate)
+      .sort(
+        (a, b) =>
+          Number(a.rec.retest_completed) - Number(b.rec.retest_completed) ||
+          normalizeClassName(a.rec.class_name).localeCompare(
+            normalizeClassName(b.rec.class_name)
+          ) ||
+          a.studentName.localeCompare(b.studentName, "ko") ||
+          b.rec.record_date.localeCompare(a.rec.record_date)
+      );
+  }, [allRetestEntries]);
+
+  const classFilteredRetestEntries = useMemo(() => {
+    if (retestClassFilter === "all") return allRetestEntries;
+    return allRetestEntries.filter(
+      (e) => normalizeClassName(e.rec.class_name) === retestClassFilter
+    );
+  }, [allRetestEntries, retestClassFilter]);
+
+  const groupedRetests = useMemo(() => {
+    const needsSchedule = classFilteredRetestEntries
+      .filter((e) => e.meta.bucket === "needs_schedule")
+      .sort((a, b) => compareRetestEntries(a, b, recordDate));
+    const pending = classFilteredRetestEntries
+      .filter((e) => e.meta.bucket === "pending")
+      .sort((a, b) => compareRetestEntries(a, b, recordDate));
+    const completed = classFilteredRetestEntries
+      .filter((e) => e.meta.bucket === "completed")
+      .sort((a, b) => compareRetestEntries(a, b, recordDate));
+    return { needsSchedule, pending, completed };
+  }, [classFilteredRetestEntries, recordDate]);
 
   const pendingRetestCount = useMemo(
-    () =>
-      records.filter(
-        (r) =>
-          (r.retest_required || (r.attendance !== "absent" && r.vocab_score < 90)) &&
-          !r.retest_completed
-      ).length,
-    [records]
+    () => allRetestEntries.filter((e) => !e.rec.retest_completed).length,
+    [allRetestEntries]
   );
+
+  async function handleCopyTodayRetestRoster() {
+    if (todayScheduledRetestEntries.length === 0) return;
+    const dateLabel = formatKoreanShortDate(recordDate) || recordDate;
+    const pendingItems = todayScheduledRetestEntries.filter((e) => !e.rec.retest_completed);
+    const doneItems = todayScheduledRetestEntries.filter((e) => e.rec.retest_completed);
+    const lines = [
+      `[${dateLabel} 당일 단어 재시험 대상자 · 전체 반 (${todayScheduledRetestEntries.length}명)]`,
+      ...pendingItems.map((e) => {
+        const cls = normalizeClassName(e.rec.class_name);
+        const tag = e.meta.isSecondAttempt
+          ? "재재시"
+          : e.rec.attendance === "absent"
+            ? "결석 보충"
+            : `${formatKoreanShortDate(e.rec.record_date)} 1차 ${e.rec.vocab_score}점`;
+        return `• [${cls}] ${e.stu.name} (${tag})`;
+      }),
+    ];
+    if (doneItems.length > 0) {
+      lines.push(
+        `— 완료 (${doneItems.length}명): ${doneItems
+          .map((e) => `[${normalizeClassName(e.rec.class_name)}] ${e.stu.name}`)
+          .join(", ")}`
+      );
+    }
+    await navigator.clipboard.writeText(lines.join("\n"));
+    toast.success(`${dateLabel} 당일 단어 재시험 명단을 복사했습니다.`);
+  }
 
   function getRetestDraft(rec: DailyRecord): RetestDraft {
     if (retestDrafts[rec.id]) return retestDrafts[rec.id];
@@ -821,44 +922,53 @@ export default function AdminClinicHubPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
-              className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white"
-            >
-              <option value="today">
-                {dayInfo.classIds.length > 0
-                  ? `${dayInfo.dayLabel}요일 수업 반 (${dayInfo.classIds.join(" · ")})`
-                  : `${dayInfo.dayLabel}요일 정규 수업 없음 (전체)`}
-              </option>
-              <option value="all">전체 반</option>
-              {WK_CLASSES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.id}{dayInfo.classIds.includes(c.id) ? " · 오늘 수업" : ""}
-                </option>
-              ))}
-            </select>
-            <select
-              value={weekLabel}
-              onChange={(e) => setWeekLabel(e.target.value)}
-              className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs bg-white"
-            >
-              <option value="12월 3주차">12월 3주차</option>
-              <option value="12월 4주차">12월 4주차</option>
-              <option value="1월 1주차">1월 1주차</option>
-              <option value="1월 2주차">1월 2주차</option>
-              <option value="1월 3주차">1월 3주차</option>
-              <option value="1월 4주차">1월 4주차</option>
-            </select>
-            <input
-              type="date"
-              value={recordDate}
-              onChange={(e) => {
-                setRecordDate(e.target.value);
-                setWeekLabel(getWeekLabelForDate(e.target.value));
-              }}
-              className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs tabular-nums bg-white"
-            />
+            {tab === "feedback" && (
+              <>
+                <select
+                  value={selectedClass}
+                  onChange={(e) => setSelectedClass(e.target.value)}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white"
+                >
+                  <option value="today">
+                    {dayInfo.classIds.length > 0
+                      ? `${dayInfo.dayLabel}요일 수업 반 (${dayInfo.classIds.join(" · ")})`
+                      : `${dayInfo.dayLabel}요일 정규 수업 없음 (전체)`}
+                  </option>
+                  <option value="all">전체 반</option>
+                  {WK_CLASSES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.id}{dayInfo.classIds.includes(c.id) ? " · 오늘 수업" : ""}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={weekLabel}
+                  onChange={(e) => setWeekLabel(e.target.value)}
+                  className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs bg-white"
+                >
+                  <option value="12월 3주차">12월 3주차</option>
+                  <option value="12월 4주차">12월 4주차</option>
+                  <option value="1월 1주차">1월 1주차</option>
+                  <option value="1월 2주차">1월 2주차</option>
+                  <option value="1월 3주차">1월 3주차</option>
+                  <option value="1월 4주차">1월 4주차</option>
+                </select>
+              </>
+            )}
+            <label className="inline-flex items-center gap-1.5 border border-slate-200 rounded-lg px-3 py-1.5 text-xs bg-white">
+              {tab === "retest" && (
+                <span className="text-[11px] font-bold text-slate-500">기준일</span>
+              )}
+              <input
+                type="date"
+                value={recordDate}
+                onChange={(e) => {
+                  setRecordDate(e.target.value);
+                  setWeekLabel(getWeekLabelForDate(e.target.value));
+                }}
+                className="bg-transparent text-xs font-semibold tabular-nums focus:outline-none"
+              />
+            </label>
           </div>
         </div>
 
@@ -867,206 +977,515 @@ export default function AdminClinicHubPage() {
             <CardContent className="py-12 text-center text-xs text-slate-400">불러오는 중...</CardContent>
           </Card>
         ) : tab === "retest" ? (
-          /* ===== TAB 2: VOCAB RETEST (< 90pt auto queue + reason on <90 complete) ===== */
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-slate-500">
-                1차 단어 <strong>90점 미만</strong> 회차 자동 표시 · 90점 미만으로 완료 시 사유 입력 필수
-              </p>
-              <button
-                type="button"
-                onClick={() => setRetestOnlyPending((v) => !v)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                  retestOnlyPending
-                    ? "bg-orange-600 text-white border-orange-600"
-                    : "bg-white text-orange-600 border-orange-200"
-                }`}
-              >
-                <RotateCcw className="w-3 h-3 inline mr-1" />
-                미완료만 보기 ({pendingRetestCount})
-              </button>
-            </div>
+          /* ===== TAB 2: VOCAB RETEST (Today Cross-Class + 3 Sorted Buckets: 일정 조율 필요 / 미완료 / 완료) ===== */
+          (() => {
+            const todayPendingCount = todayScheduledRetestEntries.filter(
+              (e) => !e.rec.retest_completed
+            ).length;
+            const todayCompletedCount = todayScheduledRetestEntries.length - todayPendingCount;
+            const dateShort = formatKoreanShortDate(recordDate) || recordDate;
+            const isViewingToday = recordDate === todayIso;
 
-            <Card className="bg-white border-slate-200 rounded-2xl overflow-hidden">
-              <CardContent className="p-0 divide-y divide-slate-100">
-                {retestRecords.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-slate-400">
-                    현재 단어 재시험 대상이 없습니다.
-                  </div>
-                ) : (
-                  retestRecords.map((rec) => {
-                    const stu = students.find((s) => s.id === rec.student_id);
-                    if (!stu) return null;
-                    const d = getRetestDraft(rec);
-                    const scoreNum = d.retest_score.trim() === "" ? null : Number(d.retest_score);
-                    const score2Num = d.retest2_score.trim() === "" ? null : Number(d.retest2_score);
-                    const failedFirstRetest =
-                      scoreNum !== null && !Number.isNaN(scoreNum) && scoreNum < 90;
-                    const showRetest2Row =
-                      failedFirstRetest || Boolean(d.retest2_date) || d.retest2_score.trim() !== "";
-                    const passedByScore =
-                      (scoreNum !== null && scoreNum >= 90) ||
-                      (score2Num !== null && score2Num >= 90);
-                    const needsReason = d.retest_completed && !passedByScore;
-                    return (
-                      <div key={rec.id} className="p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-bold">
-                              {normalizeClassName(rec.class_name)}
-                            </span>
-                            <span className="text-sm font-bold text-slate-900">{stu.name}</span>
-                            <span className="text-xs text-slate-500">
-                              {rec.week_label} ({rec.record_date})
-                            </span>
-                            {rec.attendance === "absent" ? (
-                              <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
-                                결석 · 단어 보충
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 text-[11px] font-bold">
-                                1차 {rec.vocab_score}점
-                              </span>
-                            )}
-                            {failedFirstRetest && !d.retest_completed && (
-                              <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black">
-                                재시 {scoreNum}점 미통과 · 재재시 대상
-                              </span>
-                            )}
-                          </div>
+            const renderRetestRow = (
+              entry: {
+                rec: DailyRecord;
+                stu: WkStudentRow;
+                meta: RetestStatusMeta;
+                studentName: string;
+              },
+              keyPrefix: string
+            ) => {
+              const { rec, stu, meta } = entry;
+              const d = getRetestDraft(rec);
+              const scoreNum = d.retest_score.trim() === "" ? null : Number(d.retest_score);
+              const score2Num = d.retest2_score.trim() === "" ? null : Number(d.retest2_score);
+              const failedFirstRetest =
+                scoreNum !== null && !Number.isNaN(scoreNum) && scoreNum < 90;
+              const showRetest2Row =
+                failedFirstRetest || Boolean(d.retest2_date) || d.retest2_score.trim() !== "";
+              const passedByScore =
+                (scoreNum !== null && scoreNum >= 90) ||
+                (score2Num !== null && score2Num >= 90);
+              const needsReason = d.retest_completed && !passedByScore;
+              const needsDateHighlight = meta.bucket === "needs_schedule";
 
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <label className="flex items-center gap-1.5 border border-orange-200 rounded-lg px-2.5 py-1 bg-orange-50/50">
-                              <span className="text-[11px] font-semibold text-orange-700">재시일</span>
-                              <input
-                                type="date"
-                                value={d.retest_date}
-                                onChange={(e) => patchRetest(rec, { retest_date: e.target.value })}
-                                className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
-                              />
-                            </label>
+              return (
+                <div
+                  key={`${keyPrefix}-${rec.id}`}
+                  className={`p-4 space-y-3 ${
+                    rec.retest_completed ? "bg-slate-50/40" : "bg-white"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold">
+                        {normalizeClassName(rec.class_name)}
+                      </span>
+                      <span className="text-sm font-black text-slate-900">{stu.name}</span>
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        {rec.week_label} ({formatKoreanShortDate(rec.record_date) || rec.record_date})
+                      </span>
 
-                            <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1 bg-white">
-                              <span className="text-[11px] text-slate-500">재시</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={100}
-                                value={d.retest_score}
-                                onChange={(e) => patchRetest(rec, { retest_score: e.target.value })}
-                                placeholder="-"
-                                className="w-11 text-center font-bold focus:outline-none"
-                              />
-                              <span className="text-[11px] text-slate-400">/ 100</span>
-                            </div>
+                      {rec.attendance === "absent" ? (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                          결석 · 단어 보충
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 text-[11px] font-bold tabular-nums">
+                          1차 {rec.vocab_score}점
+                        </span>
+                      )}
 
-                            <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
-                              <button
-                                type="button"
-                                onClick={() => patchRetest(rec, { retest_completed: true })}
-                                className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                                  d.retest_completed ? "bg-slate-900 text-white" : "bg-white text-slate-500"
-                                }`}
-                              >
-                                완료
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => patchRetest(rec, { retest_completed: false })}
-                                className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                                  !d.retest_completed ? "bg-orange-600 text-white" : "bg-white text-slate-500"
-                                }`}
-                              >
-                                미완료
-                              </button>
-                            </div>
+                      {meta.bucket === "needs_schedule" && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black">
+                          {meta.failedFirstRetest ? "재재시 일정 조율 필요" : "일정 조율 필요"}
+                        </span>
+                      )}
 
-                            <button
-                              type="button"
-                              disabled={savingId === rec.id}
-                              onClick={() => saveRetest(rec, stu.name)}
-                              className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
-                            >
-                              {savingId === rec.id ? "..." : "저장"}
-                            </button>
-                          </div>
-                        </div>
+                      {meta.bucket === "pending" && meta.scheduledDate && (
+                        meta.isDueTodayPending ? (
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[11px] font-black">
+                            {isViewingToday ? "오늘 예정" : `${dateShort} 당일 예정`}
+                          </span>
+                        ) : meta.isOverdue ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-black tabular-nums">
+                            기한 경과 ({formatKoreanShortDate(meta.scheduledDate)})
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-bold tabular-nums">
+                            예정 {formatKoreanShortDate(meta.scheduledDate)}
+                          </span>
+                        )
+                      )}
 
-                        {/* Re-retest (2nd Retest) Row when 1st retest score < 90 */}
-                        {showRetest2Row && (
-                          <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10.5px] font-black">
-                                재재시 일정
-                              </span>
-                              <span className="font-bold text-rose-900">
-                                {failedFirstRetest
-                                  ? `1차 재시험 ${scoreNum}점 미통과 → 재재시 일정·점수 입력 (학부모 피드백 자동 반영)`
-                                  : "2차 재시험(재재시) 일정 · 점수"}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <label className="flex items-center gap-1.5 border border-rose-300 rounded-lg px-2.5 py-1 bg-white">
-                                <span className="text-[11px] font-bold text-rose-700">재재시일</span>
-                                <input
-                                  type="date"
-                                  value={d.retest2_date}
-                                  onChange={(e) => patchRetest(rec, { retest2_date: e.target.value })}
-                                  className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
-                                />
-                              </label>
-                              <div className="flex items-center gap-1.5 border border-rose-200 rounded-lg px-2.5 py-1 bg-white">
-                                <span className="text-[11px] font-semibold text-rose-700">재재시</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={d.retest2_score}
-                                  onChange={(e) => patchRetest(rec, { retest2_score: e.target.value })}
-                                  placeholder="-"
-                                  className="w-11 text-center font-bold focus:outline-none"
-                                />
-                                <span className="text-[11px] text-slate-400">/ 100</span>
-                              </div>
-                            </div>
-                          </div>
-                        )}
+                      {meta.bucket === "completed" && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-black">
+                          완료 ✓
+                          {score2Num !== null
+                            ? ` (재재시 ${score2Num}점)`
+                            : scoreNum !== null
+                              ? ` (재시 ${scoreNum}점)`
+                              : ""}
+                        </span>
+                      )}
 
-                        {(needsReason || d.retest_reason) && (
-                          <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-3 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-orange-800">
-                                90점 미만 완료 사유 (학부모 피드백에 자동 반영)
-                              </span>
-                              <div className="flex flex-wrap gap-1.5">
-                                {REASON_PRESETS.map((p) => (
-                                  <button
-                                    key={p}
-                                    type="button"
-                                    onClick={() => patchRetest(rec, { retest_reason: p })}
-                                    className="px-2 py-0.5 rounded bg-white border border-orange-200 text-[10px] font-semibold text-orange-700 hover:bg-orange-100 cursor-pointer"
-                                  >
-                                    + {p}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                            <input
-                              type="text"
-                              value={d.retest_reason}
-                              onChange={(e) => patchRetest(rec, { retest_reason: e.target.value })}
-                              placeholder="예: 오답 5번씩 정리 완료 후 구두 점검 통과"
-                              className="w-full px-3 py-1.5 text-xs bg-white border border-orange-200 rounded-lg focus:outline-none"
-                            />
-                          </div>
-                        )}
+                      {failedFirstRetest && !d.retest_completed && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black tabular-nums">
+                          재시 {scoreNum}점 미통과 · 재재시 대상
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <label
+                        className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 border ${
+                          needsDateHighlight && !failedFirstRetest
+                            ? "border-amber-400 bg-amber-50 ring-2 ring-amber-200"
+                            : "border-orange-200 bg-orange-50/50"
+                        }`}
+                      >
+                        <span
+                          className={`text-[11px] font-bold ${
+                            needsDateHighlight && !failedFirstRetest
+                              ? "text-amber-900"
+                              : "text-orange-700"
+                          }`}
+                        >
+                          재시일
+                        </span>
+                        <input
+                          type="date"
+                          value={d.retest_date}
+                          onChange={(e) => patchRetest(rec, { retest_date: e.target.value })}
+                          className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                        />
+                      </label>
+
+                      <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1 bg-white">
+                        <span className="text-[11px] text-slate-500">재시</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={d.retest_score}
+                          onChange={(e) => patchRetest(rec, { retest_score: e.target.value })}
+                          placeholder="-"
+                          className="w-11 text-center font-bold focus:outline-none"
+                        />
+                        <span className="text-[11px] text-slate-400">/ 100</span>
                       </div>
-                    );
-                  })
+
+                      <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => patchRetest(rec, { retest_completed: true })}
+                          className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                            d.retest_completed ? "bg-slate-900 text-white" : "bg-white text-slate-500"
+                          }`}
+                        >
+                          완료
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patchRetest(rec, { retest_completed: false })}
+                          className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                            !d.retest_completed ? "bg-orange-600 text-white" : "bg-white text-slate-500"
+                          }`}
+                        >
+                          미완료
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={savingId === rec.id}
+                        onClick={() => saveRetest(rec, stu.name)}
+                        className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {savingId === rec.id ? "..." : "저장"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Re-retest (2nd Retest) Row when 1st retest score < 90 */}
+                  {showRetest2Row && (
+                    <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10.5px] font-black">
+                          재재시 일정
+                        </span>
+                        <span className="font-bold text-rose-900">
+                          {failedFirstRetest
+                            ? `1차 재시험 ${scoreNum}점 미통과 → 재재시 일정·점수 입력 (학부모 피드백 자동 반영)`
+                            : "2차 재시험(재재시) 일정 · 점수"}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 bg-white border ${
+                            needsDateHighlight && failedFirstRetest
+                              ? "border-rose-500 ring-2 ring-rose-200"
+                              : "border-rose-300"
+                          }`}
+                        >
+                          <span className="text-[11px] font-bold text-rose-700">재재시일</span>
+                          <input
+                            type="date"
+                            value={d.retest2_date}
+                            onChange={(e) => patchRetest(rec, { retest2_date: e.target.value })}
+                            className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                          />
+                        </label>
+                        <div className="flex items-center gap-1.5 border border-rose-200 rounded-lg px-2.5 py-1 bg-white">
+                          <span className="text-[11px] font-semibold text-rose-700">재재시</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={d.retest2_score}
+                            onChange={(e) => patchRetest(rec, { retest2_score: e.target.value })}
+                            placeholder="-"
+                            className="w-11 text-center font-bold focus:outline-none"
+                          />
+                          <span className="text-[11px] text-slate-400">/ 100</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {(needsReason || d.retest_reason) && (
+                    <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-orange-800">
+                          90점 미만 완료 사유 (학부모 피드백에 자동 반영)
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {REASON_PRESETS.map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() => patchRetest(rec, { retest_reason: p })}
+                              className="px-2 py-0.5 rounded bg-white border border-orange-200 text-[10px] font-semibold text-orange-700 hover:bg-orange-100 cursor-pointer"
+                            >
+                              + {p}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={d.retest_reason}
+                        onChange={(e) => patchRetest(rec, { retest_reason: e.target.value })}
+                        placeholder="예: 오답 5번씩 정리 완료 후 구두 점검 통과"
+                        className="w-full px-3 py-1.5 text-xs bg-white border border-orange-200 rounded-lg focus:outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            };
+
+            const showNeedsSchedule =
+              retestStatusFilter === "all" || retestStatusFilter === "needs_schedule";
+            const showPending =
+              retestStatusFilter === "all" || retestStatusFilter === "pending";
+            const showCompleted =
+              retestStatusFilter === "all" || retestStatusFilter === "completed";
+
+            return (
+              <div className="space-y-5">
+                {/* 1. Cross-Class Today's Scheduled Retest Roster (반 상관 X) */}
+                <Card className="bg-white border-2 border-indigo-200 rounded-2xl overflow-hidden shadow-xs">
+                  <div className="px-4 sm:px-5 py-3.5 bg-indigo-50/80 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Calendar className="w-4 h-4 text-indigo-700 shrink-0" />
+                      <h2 className="text-sm font-black text-indigo-950">
+                        {isViewingToday ? `오늘 (${dateShort})` : dateShort} 당일 단어 재시험 대상자
+                      </h2>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-700 text-white text-[10.5px] font-black">
+                        전체 반 · 반 상관 X
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-900 text-[11px] font-bold tabular-nums">
+                        총 {todayScheduledRetestEntries.length}명
+                        {todayScheduledRetestEntries.length > 0 && (
+                          <>
+                            {" "}· 미완료{" "}
+                            <span className="text-rose-600 font-black">{todayPendingCount}</span>
+                            {todayCompletedCount > 0 && (
+                              <>
+                                {" "}/ 완료{" "}
+                                <span className="text-emerald-700 font-black">
+                                  {todayCompletedCount}
+                                </span>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {!isViewingToday && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecordDate(todayIso);
+                            setWeekLabel(getWeekLabelForDate(todayIso));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-800 text-[11px] font-bold hover:bg-indigo-100 cursor-pointer"
+                        >
+                          오늘({formatKoreanShortDate(todayIso)})로 이동
+                        </button>
+                      )}
+                      {todayScheduledRetestEntries.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleCopyTodayRetestRoster}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-900 text-[11px] font-bold hover:bg-indigo-100 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          당일 명단 복사
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <CardContent className="p-0 divide-y divide-slate-100">
+                    {todayScheduledRetestEntries.length === 0 ? (
+                      <div className="py-6 px-5 text-center text-xs text-slate-500">
+                        <strong>{dateShort}</strong>에 예정된 단어 재시험 대상자(전체 반)가 없습니다.
+                        상단 날짜를 변경하면 다른 날짜의 예정자도 확인할 수 있습니다.
+                      </div>
+                    ) : (
+                      todayScheduledRetestEntries.map((entry) => renderRetestRow(entry, "today"))
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* 2. Status Buckets Filter & Class Filter Bar */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          {
+                            key: "all",
+                            label: "전체",
+                            count: classFilteredRetestEntries.length,
+                            activeCls: "bg-slate-900 text-white border-slate-900",
+                            idleCls: "bg-white text-slate-700 border-slate-200 hover:border-slate-400",
+                          },
+                          {
+                            key: "needs_schedule",
+                            label: "일정 조율 필요",
+                            count: groupedRetests.needsSchedule.length,
+                            activeCls: "bg-amber-600 text-white border-amber-600",
+                            idleCls: "bg-amber-50 text-amber-900 border-amber-200 hover:border-amber-400",
+                          },
+                          {
+                            key: "pending",
+                            label: "미완료",
+                            count: groupedRetests.pending.length,
+                            activeCls: "bg-orange-600 text-white border-orange-600",
+                            idleCls: "bg-orange-50 text-orange-800 border-orange-200 hover:border-orange-400",
+                          },
+                          {
+                            key: "completed",
+                            label: "완료",
+                            count: groupedRetests.completed.length,
+                            activeCls: "bg-emerald-700 text-white border-emerald-700",
+                            idleCls: "bg-emerald-50 text-emerald-800 border-emerald-200 hover:border-emerald-400",
+                          },
+                        ] as const
+                      ).map((pill) => (
+                        <button
+                          key={pill.key}
+                          type="button"
+                          onClick={() => setRetestStatusFilter(pill.key)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer tabular-nums ${
+                            retestStatusFilter === pill.key ? pill.activeCls : pill.idleCls
+                          }`}
+                        >
+                          {pill.label} ({pill.count})
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setRetestClassFilter("all")}
+                        className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold border cursor-pointer ${
+                          retestClassFilter === "all"
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-400"
+                        }`}
+                      >
+                        전체 반 ({allRetestEntries.length})
+                      </button>
+                      {WK_CLASSES.map((c) => {
+                        const cnt = allRetestEntries.filter(
+                          (e) => normalizeClassName(e.rec.class_name) === c.id
+                        ).length;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setRetestClassFilter(c.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold border cursor-pointer tabular-nums ${
+                              retestClassFilter === c.id
+                                ? "bg-slate-900 text-white border-slate-900"
+                                : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
+                            }`}
+                          >
+                            {c.id} ({cnt})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <p className="text-[11.5px] text-slate-500">
+                    1차 단어 <strong>90점 미만 · 결석 보충</strong> 자동 등록 ·{" "}
+                    <strong>일정 조율 필요 → 미완료(당일·기한경과·예정순) → 완료</strong> 순서로 자동 정렬됩니다.
+                  </p>
+                </div>
+
+                {/* 3. Bucket 1: 일정 조율 필요 */}
+                {showNeedsSchedule && (
+                  <Card className="bg-white border-amber-200 rounded-2xl overflow-hidden">
+                    <div className="px-4 sm:px-5 py-3 bg-amber-50/90 border-b border-amber-200 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-700" />
+                        <h3 className="text-[13px] font-black text-amber-950">
+                          일정 조율 필요 ({groupedRetests.needsSchedule.length}명)
+                        </h3>
+                      </div>
+                      <span className="text-[11px] font-semibold text-amber-800">
+                        재시험·재재시 날짜 미정 — 날짜 입력 후 저장하면 &apos;미완료&apos;로 자동 이동
+                      </span>
+                    </div>
+                    <CardContent className="p-0 divide-y divide-slate-100">
+                      {groupedRetests.needsSchedule.length === 0 ? (
+                        <div className="py-7 text-center text-xs text-slate-400">
+                          일정 조율이 필요한 학생이 없습니다.
+                        </div>
+                      ) : (
+                        groupedRetests.needsSchedule.map((entry) =>
+                          renderRetestRow(entry, "needs-schedule")
+                        )
+                      )}
+                    </CardContent>
+                  </Card>
                 )}
-              </CardContent>
-            </Card>
-          </div>
+
+                {/* 4. Bucket 2: 미완료 (일정 확정 · 당일/기한경과/예정순 정렬) */}
+                {showPending && (
+                  <Card className="bg-white border-orange-200 rounded-2xl overflow-hidden">
+                    <div className="px-4 sm:px-5 py-3 bg-orange-50/80 border-b border-orange-200 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-orange-700" />
+                        <h3 className="text-[13px] font-black text-orange-950">
+                          미완료 ({groupedRetests.pending.length}명)
+                        </h3>
+                      </div>
+                      <span className="text-[11px] font-semibold text-orange-800">
+                        일정 확정 · 당일 예정 → 기한 경과 → 다가오는 일정 순
+                      </span>
+                    </div>
+                    <CardContent className="p-0 divide-y divide-slate-100">
+                      {groupedRetests.pending.length === 0 ? (
+                        <div className="py-7 text-center text-xs text-slate-400">
+                          일정이 잡힌 미완료 재시험 학생이 없습니다.
+                        </div>
+                      ) : (
+                        groupedRetests.pending.map((entry) =>
+                          renderRetestRow(entry, "pending")
+                        )
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* 5. Bucket 3: 완료 */}
+                {showCompleted && (
+                  <Card className="bg-white border-slate-200 rounded-2xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowCompletedBucket((v) => !v)}
+                      className="w-full px-4 sm:px-5 py-3 bg-emerald-50/70 border-b border-emerald-200 flex items-center justify-between gap-2 cursor-pointer text-left"
+                    >
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                        <h3 className="text-[13px] font-black text-emerald-950">
+                          완료 ({groupedRetests.completed.length}명)
+                        </h3>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800">
+                        {showCompletedBucket ? "접기" : "펼치기"}
+                        {showCompletedBucket ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </span>
+                    </button>
+                    {showCompletedBucket && (
+                      <CardContent className="p-0 divide-y divide-slate-100">
+                        {groupedRetests.completed.length === 0 ? (
+                          <div className="py-7 text-center text-xs text-slate-400">
+                            완료된 단어 재시험 기록이 없습니다.
+                          </div>
+                        ) : (
+                          groupedRetests.completed.map((entry) =>
+                            renderRetestRow(entry, "completed")
+                          )
+                        )}
+                      </CardContent>
+                    )}
+                  </Card>
+                )}
+              </div>
+            );
+          })()
         ) : (
           /* ===== TAB 3: AUTO-SYNCED PARENT FEEDBACK (12/21~ BASELINE + OMR AVG + WRONG TYPES + TREND + SMS COMPOSER) ===== */
           (() => {
