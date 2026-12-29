@@ -33,6 +33,7 @@ type RecordInput = {
   record_date?: string;
   week_label?: string;
   attendance?: string;
+  clinic_entered?: boolean;
   vocab_score?: number;
   vocab_range?: string | null;
   homework_status?: string;
@@ -62,6 +63,7 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     record_date,
     week_label,
     attendance,
+    clinic_entered,
     vocab_score,
     vocab_range,
     homework_status,
@@ -84,6 +86,16 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
   } = item;
 
   const finalAttendance = attendance ?? existing?.attendance ?? "present";
+  const hasExplicitClinicData =
+    vocab_score !== undefined ||
+    homework_status !== undefined ||
+    clinic_grade !== undefined;
+  const finalClinicEntered =
+    clinic_entered === true || hasExplicitClinicData || finalAttendance === "absent"
+      ? true
+      : clinic_entered === false
+        ? Boolean(existing?.clinic_entered)
+        : existing?.clinic_entered ?? true;
   const finalVocab =
     vocab_score !== undefined
       ? Math.max(0, Math.min(100, Number(vocab_score)))
@@ -99,7 +111,9 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
   const finalRetestReq =
     retest_required !== undefined
       ? Boolean(retest_required)
-      : finalAttendance !== "absent" && finalVocab < 90;
+      : existing?.retest_required !== undefined && !hasExplicitClinicData
+        ? Boolean(existing.retest_required)
+        : finalClinicEntered && finalAttendance !== "absent" && finalVocab < 90;
   const finalRetestScore =
     retest_score !== undefined
       ? retest_score === null || retest_score === ""
@@ -172,6 +186,7 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     record_date: record_date!,
     week_label: week_label!,
     attendance: finalAttendance,
+    clinic_entered: finalClinicEntered,
     vocab_score: finalVocab,
     vocab_range: finalVocabRange,
     homework_status: finalHw,

@@ -12,6 +12,7 @@ export interface DailyRecord {
   record_date: string; // YYYY-MM-DD
   week_label: string;  // e.g. '12월 3주차'
   attendance: AttendanceStatus;
+  clinic_entered?: boolean;
   vocab_score: number; // 0~100
   vocab_range?: string | null; // e.g. '워마 Day 04–06'
   homework_status: HomeworkStatus;
@@ -1051,30 +1052,118 @@ export function isVocabNotTaken(rec?: DailyRecord | null): boolean {
 }
 
 function polishKoreanSentence(raw: string): string {
-  const s = raw.trim().replace(/\s+/g, " ");
+  let s = raw.trim().replace(/\s+/g, " ");
   if (!s) return "";
+
+  // Fix common shorthand spacing/wording
+  s = s
+    .replace(/해석시\b/g, "해석 시")
+    .replace(/풀이시\b/g, "풀이 시")
+    .replace(/독해시\b/g, "독해 시")
+    .replace(/어려워해서\s+/g, "다소 어려워하여 ")
+    .replace(/헷갈려해서\s+/g, "다소 헷갈려하여 ")
+    .replace(/약해서\s+/g, "다소 약하여 ");
+
+  // Exact polished mappings for built-in default preset phrases
+  const EXACT_MAP: Record<string, string> = {
+    "전 문항 성실히 풀이 및 오답 근거 정리까지 완벽 수행":
+      "이전 과제는 전 문항을 성실히 풀고 오답 근거 정리까지 꼼꼼하게 수행해 왔습니다.",
+    "지문 구문 표시와 모르는 어휘 정리가 매우 꼼꼼함":
+      "지문 구문 표시와 모르는 어휘 정리를 매우 꼼꼼하게 해 왔습니다.",
+    "일부 문항 미풀이·채점 누락 — 현장에서 즉시 보완 점검 완료":
+      "과제 중 일부 문항의 미풀이·채점 누락이 있어 현장에서 즉시 보완 점검을 완료했습니다.",
+    "풀이 완료했으나 오답 근거 파악이 약해 재점검 지도":
+      "과제 풀이는 완료했으나 오답 근거 파악이 다소 약해 현장에서 다시 짚어주며 점검했습니다.",
+    "과제 미지참/미완료 — 다음 수업 전까지 마무리 후 점검 예정":
+      "이전 과제가 미지참/미완료 상태여서 다음 수업 전까지 마무리해 오도록 안내했습니다.",
+    "핵심 어법(동사·준동사·관계사) 적용 정확도 우수":
+      "핵심 어법(동사·준동사·관계사)을 실제 문항에 적용하는 정확도가 매우 우수했습니다.",
+    "핵심 어법 적용 정확도 우수":
+      "핵심 어법을 문항에 적용하는 정확도가 매우 우수했습니다.",
+    "문장 구조 분석(직독직해) 속도와 정확도가 눈에 띄게 향상됨":
+      "문장 구조 분석(직독직해) 속도와 정확도가 눈에 띄게 향상되었습니다.",
+    "주제문·선지 소거 근거 파악이 매우 안정적임":
+      "주제문 파악과 선지 소거 근거 정리가 매우 안정적이었습니다.",
+    "빈칸·순서 등 고난도 유형 근거 찾기 추가 훈련 진행":
+      "빈칸·순서 등 고난도 유형에서 정답 근거를 찾는 추가 훈련을 진행했습니다.",
+    "어법 개념 흔들림 있어 유사 변형 문항 1:1 재점검 완료":
+      "어법 개념이 다소 흔들리는 부분이 있어 유사 변형 문항으로 1:1 재점검을 완료했습니다.",
+    "수업 집중도와 필기 태도 우수, 질문 참여도 매우 좋음":
+      "수업 집중도와 필기 태도가 우수했으며, 적극적으로 질문하는 참여도도 매우 좋았습니다.",
+    "결석·조퇴분 복습 영상 시청 및 필기 보완 확인 완료":
+      "결석·조퇴한 회차의 복습 영상 시청과 필기 보완까지 꼼꼼히 마친 것을 확인했습니다.",
+  };
+  const bare = s.replace(/[.!?]+$/, "").trim();
+  if (EXACT_MAP[bare]) return EXACT_MAP[bare];
+
   // Already ends with polite Korean sentence ending
   if (/(?:습니다|입니다|겠습니다|했습니다|됩니다|였습니다|았습니다|었습니다|어요|아요|해요|네요|세요|군요|예요|에요)[.!?]?$/.test(s)) {
     return /[.!?]$/.test(s) ? s : `${s}.`;
   }
-  const bare = s.replace(/[.!?]+$/, "").trim();
+
+  // Natural coaching transformation for 1:1 첨삭 / 첨삭 shorthand
+  if (/1:1\s*첨삭$/.test(bare)) {
+    const body = bare.replace(/1:1\s*첨삭$/, "").trim().replace(/[,·]+$/, "").trim();
+    if (!body) return "현장에서 1:1 첨삭 지도를 진행했습니다.";
+    if (/(?:하여|해서|있어|않아)$/.test(body)) {
+      return `${body} 1:1 첨삭으로 꼼꼼히 지도했습니다.`;
+    }
+    return `${body} 부분은 1:1 첨삭으로 꼼꼼히 짚어주었습니다.`;
+  }
+  if (/첨삭$/.test(bare)) {
+    const body = bare.replace(/첨삭$/, "").trim().replace(/[,·]+$/, "").trim();
+    return body ? `${body} 부분을 꼼꼼히 첨삭 지도했습니다.` : "현장에서 꼼꼼히 첨삭 지도했습니다.";
+  }
+
+  // Common nominalized / shorthand Korean endings -> polite natural sentences
   if (/예정$/.test(bare)) return `${bare}입니다.`;
   if (/완료$/.test(bare)) return `${bare}했습니다.`;
-  if (/진행$/.test(bare)) return `${bare}할 예정입니다.`;
-  if (/우수$/.test(bare)) return `${bare}했습니다.`;
-  if (/꼼꼼함$/.test(bare)) return `${bare.replace(/꼼꼼함$/, "꼼꼼했습니다.")}`;
-  if (/좋음$/.test(bare)) return `${bare.replace(/좋음$/, "좋았습니다.")}`;
-  if (/향상됨$/.test(bare)) return `${bare.replace(/향상됨$/, "향상되었습니다.")}`;
-  if (/안정적임$/.test(bare)) return `${bare.replace(/안정적임$/, "안정적이었습니다.")}`;
+  if (/진행$/.test(bare)) {
+    return /다음|추후|예정/.test(bare) ? `${bare}할 예정입니다.` : `${bare}했습니다.`;
+  }
+  if (/우수$/.test(bare)) return `${bare}한 모습을 보였습니다.`;
+  if (/양호$/.test(bare)) return `${bare}한 편이었습니다.`;
   if (/수행$/.test(bare)) return `${bare}했습니다.`;
   if (/지도$/.test(bare)) return `${bare}했습니다.`;
   if (/점검$/.test(bare)) return `${bare}했습니다.`;
   if (/보완$/.test(bare)) return `${bare}했습니다.`;
+  if (/설명$/.test(bare)) return `${bare}을 진행했습니다.`;
+  if (/확인$/.test(bare)) return `${bare}했습니다.`;
+  if (/정리$/.test(bare)) return `${bare}했습니다.`;
+  if (/훈련$/.test(bare)) return `${bare}을 진행했습니다.`;
+  if (/연습$/.test(bare)) return `${bare}을 진행했습니다.`;
+  if (/풀이$/.test(bare)) return `${bare}를 진행했습니다.`;
+  if (/복습$/.test(bare)) return `${bare}을 진행했습니다.`;
+  if (/안내$/.test(bare)) return `${bare}했습니다.`;
   if (/필요$/.test(bare)) return `${bare}합니다.`;
-  if (/미흡$/.test(bare)) return `${bare}했습니다.`;
-  if (/미완료$/.test(bare)) return `${bare} 상태입니다.`;
+  if (/부족$/.test(bare)) return `${bare}한 부분이 있어 현장에서 보완 지도했습니다.`;
+  if (/미흡$/.test(bare)) return `${bare}한 부분이 있어 추가 보완을 안내했습니다.`;
+  if (/흔들림$/.test(bare)) return `${bare}이 있어 핵심 개념을 다시 잡아주었습니다.`;
+  if (/미완료$/.test(bare)) return `${bare} 상태여서 추가 마무리가 필요합니다.`;
   if (/재시험$/.test(bare)) return `${bare}을 진행할 예정입니다.`;
-  return `${bare}.`;
+
+  // Nominalized verb/adjective endings (~함, ~됨, ~임, ~음, ~짐)
+  if (/꼼꼼함$/.test(bare)) return bare.replace(/꼼꼼함$/, "꼼꼼했습니다.");
+  if (/성실함$/.test(bare)) return bare.replace(/성실함$/, "성실했습니다.");
+  if (/적극적임?$/.test(bare)) return bare.replace(/적극적임?$/, "적극적이었습니다.");
+  if (/안정적임?$/.test(bare)) return bare.replace(/안정적임?$/, "안정적이었습니다.");
+  if (/좋음$/.test(bare)) return bare.replace(/좋음$/, "좋았습니다.");
+  if (/많음$/.test(bare)) return bare.replace(/많음$/, "많았습니다.");
+  if (/약함$/.test(bare)) return bare.replace(/약함$/, "다소 약한 편이어서 보완 지도했습니다.");
+  if (/잘함$/.test(bare)) return bare.replace(/잘함$/, "잘 수행했습니다.");
+  if (/어려워함$/.test(bare)) return bare.replace(/어려워함$/, "다소 어려워하여 차근차근 설명해 주었습니다.");
+  if (/헷갈려함$/.test(bare)) return bare.replace(/헷갈려함$/, "다소 헷갈려하여 핵심 기준을 다시 짚어주었습니다.");
+  if (/향상됨$/.test(bare)) return bare.replace(/향상됨$/, "향상되었습니다.");
+  if (/개선됨$/.test(bare)) return bare.replace(/개선됨$/, "개선되었습니다.");
+  if (/빨라짐$/.test(bare)) return bare.replace(/빨라짐$/, "빨라졌습니다.");
+  if (/좋아짐$/.test(bare)) return bare.replace(/좋아짐$/, "좋아졌습니다.");
+  if (/해옴$/.test(bare)) return bare.replace(/해옴$/, "해 왔습니다.");
+  if (/보임$/.test(bare)) return bare.replace(/보임$/, "보였습니다.");
+  if (/함$/.test(bare)) return bare.replace(/함$/, "했습니다.");
+  if (/됨$/.test(bare)) return bare.replace(/됨$/, "되었습니다.");
+
+  // Generic natural wrapper so terse teacher notes still sound polite & complete
+  return `현장에서 ${bare} 관련 내용을 꼼꼼히 점검·지도했습니다.`;
 }
 
 interface ParsedClinicMemo {
@@ -1120,11 +1209,13 @@ function parseClinicMemo(memoRaw?: string | null): ParsedClinicMemo {
       }
       continue;
     }
-    if (/미완료|귀가|과제로\s*부여|과제로\s*대체|첨삭|보충\s*(일정|예정|클리닉|진행)/.test(seg)) {
+    // Only route genuine incomplete/makeup/take-home clinic notes to clinicIncompleteNote;
+    // regular "1:1 첨삭" comments belong in clinicNotes so they ALWAYS show in parent feedback!
+    if (/시간\s*내.*미완료|미완료\s*후\s*귀가|과제로\s*부여|과제로\s*대체|보충\s*(일정|예정|클리닉|진행)/.test(seg)) {
       result.clinicIncompleteNote = result.clinicIncompleteNote
         ? `${result.clinicIncompleteNote} ${seg}`
         : seg;
-      if (/과제로\s*부여|과제로\s*대체|첨삭|과제\s*부여/.test(seg)) {
+      if (/과제로\s*부여|과제로\s*대체|과제\s*부여/.test(seg)) {
         result.clinicHomeworkAssigned = true;
       }
       continue;
@@ -1310,6 +1401,28 @@ export function buildAutoWeeklyFeedback(params: {
         vocabDelta: null,
         avgVocab: null,
         monthlyAttended: 0,
+        monthNum: mNum,
+      },
+    };
+  }
+
+  if (rec.attendance !== "absent" && rec.clinic_entered === false) {
+    return {
+      attitude: `${studentName} 학생은 ${formatKoreanShortDate(rec.record_date) || weekLabel} 출결(${ATTENDANCE_META[rec.attendance].label})만 체크된 상태입니다.`,
+      diagnosis: "단어·과제·클리닉 탭에서 점수와 등급을 저장하면 자동 피드백이 완성됩니다.",
+      prescription: "단어·클리닉 입력 후 맞춤 처방 문구가 생성됩니다.",
+      fullKakaoText: "",
+      latest: rec,
+      trendTags: [],
+      isCustomEdited: false,
+      stats: {
+        attendanceStreak: 0,
+        homeworkStreak: 0,
+        vocabPassStreak: 0,
+        clinicAStreak: 0,
+        vocabDelta: null,
+        avgVocab: null,
+        monthlyAttended: mStats.attended,
         monthNum: mNum,
       },
     };
