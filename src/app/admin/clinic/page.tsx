@@ -1012,10 +1012,10 @@ export default function AdminClinicHubPage() {
               const isDirty = Boolean(retestDrafts[rec.id]);
               const scoreNum = d.retest_score.trim() === "" ? null : Number(d.retest_score);
               const score2Num = d.retest2_score.trim() === "" ? null : Number(d.retest2_score);
-              const failedFirstRetest =
-                scoreNum !== null && !Number.isNaN(scoreNum) && scoreNum < 90;
-              const isSecondStage =
-                failedFirstRetest || Boolean(d.retest2_date) || d.retest2_score.trim() !== "";
+              // Use SAVED record state (meta) for 1st vs 2nd stage so typing the first digit (e.g. "9" of "95")
+              // never switches the controlled input mid-keystroke to retest2_score!
+              const failedFirstRetest = meta.failedFirstRetest;
+              const isSecondStage = meta.isSecondAttempt;
               const passedByScore =
                 (scoreNum !== null && scoreNum >= 90) ||
                 (score2Num !== null && score2Num >= 90);
