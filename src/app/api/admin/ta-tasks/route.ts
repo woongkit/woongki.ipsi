@@ -37,9 +37,91 @@ export async function GET(req: NextRequest) {
     query = query.order("task_date", { ascending: false }).limit(100);
   }
 
-  const { data, error } = await query;
+  const [{ data, error }, handoverRes] = await Promise.all([
+    query,
+    date && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? db.from("ta_handovers").select("*").eq("task_date", date).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ tasks: data || [], role });
+  return NextResponse.json({
+    tasks: data || [],
+    handover: handoverRes.data || null,
+    role,
+  });
+}
+
+// PUT /api/admin/ta-tasks — 날짜별 줄글 전달사항 저장(강사) / 확인 체크(강사·조교)
+export async function PUT(req: NextRequest) {
+  const role = getAdminRole(req);
+  if (!role) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await req.json().catch(() => null);
+  const task_date = String(body?.task_date || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(task_date)) {
+    return NextResponse.json({ error: "올바른 날짜(YYYY-MM-DD)가 필요합니다." }, { status: 400 });
+  }
+
+  const db = adminClient();
+
+  // TA or Teacher acknowledge toggle
+  if (body?.action === "acknowledge") {
+    const ack = Boolean(body?.acknowledged);
+    const { data: existing } = await db
+      .from("ta_handovers")
+      .select("*")
+      .eq("task_date", task_date)
+      .maybeSingle();
+
+    if (!existing) {
+      return NextResponse.json({ error: "확인할 전달사항이 없습니다." }, { status: 404 });
+    }
+
+    const { data, error } = await db
+      .from("ta_handovers")
+      .update({
+        acknowledged_at: ack ? new Date().toISOString() : null,
+        acknowledged_by: ack ? (role === "assistant" ? "조교T" : "김웅기T") : "",
+      })
+      .eq("task_date", task_date)
+      .select("*")
+      .single();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ handover: data });
+  }
+
+  // Teacher-only freeform prose handover save
+  if (role === "assistant") {
+    return NextResponse.json({ error: "전달사항 작성·수정은 강사 계정에서만 가능합니다." }, { status: 403 });
+  }
+
+  const content = typeof body?.content === "string" ? body.content.trim() : "";
+  const { data: prev } = await db
+    .from("ta_handovers")
+    .select("*")
+    .eq("task_date", task_date)
+    .maybeSingle();
+
+  const contentChanged = (prev?.content || "").trim() !== content;
+
+  const { data, error } = await db
+    .from("ta_handovers")
+    .upsert(
+      {
+        task_date,
+        content,
+        updated_at: new Date().toISOString(),
+        acknowledged_at: content && contentChanged ? null : prev?.acknowledged_at ?? null,
+        acknowledged_by: content && contentChanged ? "" : prev?.acknowledged_by ?? "",
+      },
+      { onConflict: "task_date" }
+    )
+    .select("*")
+    .single();
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ handover: data });
 }
 
 // POST /api/admin/ta-tasks — 강사 전용 (단건 또는 여러 줄 일괄 등록)

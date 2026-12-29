@@ -67,6 +67,14 @@ interface TaTaskItem {
   is_done: boolean;
 }
 
+interface TaHandoverItem {
+  task_date: string;
+  content: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string;
+  updated_at: string;
+}
+
 interface QrVocabSub {
   id: string;
   class_name: string;
@@ -213,9 +221,12 @@ export default function AdminTodayBoardPage() {
     Array<{ studentId: string; name: string; items: string[] }>
   >([]);
 
-  // Collapsible TA Tasks strip
+  // Collapsible TA Tasks & Freeform Handover strip
   const [tasksOpen, setTasksOpen] = useState(false);
   const [todayTasks, setTodayTasks] = useState<TaTaskItem[]>([]);
+  const [todayHandover, setTodayHandover] = useState<TaHandoverItem | null>(null);
+  const [handoverDraft, setHandoverDraft] = useState("");
+  const [savingHandover, setSavingHandover] = useState(false);
   const [quickTaskText, setQuickTaskText] = useState("");
   const [addingTask, setAddingTask] = useState(false);
 
@@ -403,8 +414,13 @@ export default function AdminTodayBoardPage() {
         if (taRes.ok) {
           const j = await taRes.json();
           const list = (j.tasks as TaTaskItem[]) || [];
+          const h = (j.handover as TaHandoverItem | null) || null;
           setTodayTasks(list);
-          if (list.some((t) => !t.is_done)) setTasksOpen(true);
+          setTodayHandover(h);
+          setHandoverDraft(h?.content || "");
+          if (list.some((t) => !t.is_done) || Boolean(h?.content?.trim())) {
+            setTasksOpen(true);
+          }
         }
         if (qrRes.ok) {
           const qj = await qrRes.json();
@@ -896,6 +912,70 @@ export default function AdminTodayBoardPage() {
       );
       toast.error("업무 상태 변경 실패");
     }
+  }
+
+  async function handleSaveInlineHandover() {
+    setSavingHandover(true);
+    try {
+      const res = await fetch("/api/admin/ta-tasks", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task_date: recordDate,
+          content: handoverDraft,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "전달사항 저장 실패");
+        return;
+      }
+      const saved = json.handover as TaHandoverItem;
+      setTodayHandover(saved);
+      setHandoverDraft(saved?.content || "");
+      toast.success(
+        saved?.content?.trim()
+          ? `${formatKoreanShortDate(recordDate)} 조교 전달사항을 저장했습니다.`
+          : "전달사항을 비웠습니다."
+      );
+    } finally {
+      setSavingHandover(false);
+    }
+  }
+
+  async function handleAckInlineHandover() {
+    if (!todayHandover?.content?.trim()) return;
+    const nextAck = !todayHandover.acknowledged_at;
+    setSavingHandover(true);
+    try {
+      const res = await fetch("/api/admin/ta-tasks", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task_date: recordDate,
+          action: "acknowledge",
+          acknowledged: nextAck,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "확인 상태 변경 실패");
+        return;
+      }
+      setTodayHandover(json.handover as TaHandoverItem);
+      toast.success(nextAck ? "전달사항을 확인 완료 처리했습니다." : "확인 표시를 해제했습니다.");
+    } finally {
+      setSavingHandover(false);
+    }
+  }
+
+  async function handleCopyInlineHandover() {
+    const text = handoverDraft.trim() || todayHandover?.content?.trim() || "";
+    if (!text) return;
+    await navigator.clipboard.writeText(
+      `[${formatKoreanShortDate(recordDate) || recordDate} 조교 전달사항]\n${text}`
+    );
+    toast.success("조교 전달사항을 복사했습니다.");
   }
 
   async function handleQuickAddTask(e: React.FormEvent) {
@@ -2095,19 +2175,32 @@ export default function AdminTodayBoardPage() {
         </section>
       )}
 
-      {/* ── Collapsible Today TA Tasks Strip ── */}
+      {/* ── Collapsible Today TA Handover (Prose) & Tasks Strip ── */}
       <section className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 bg-[#FAFAFB] border-b border-[#F1F1F4]">
+        <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 bg-[#FAFAFB] border-b border-[#F1F1F4]">
           <button
             type="button"
             onClick={() => setTasksOpen((o) => !o)}
-            className="flex items-center gap-2 text-[13px] font-black text-[#111113] cursor-pointer"
+            className="flex items-center gap-2 flex-wrap text-[13px] font-black text-[#111113] cursor-pointer"
           >
             <ListChecks className="w-4 h-4" />
-            <span>오늘의 조교 업무</span>
-            <span className="px-2 py-0.5 rounded-full bg-[#111113] text-white text-[10.5px] font-bold">
-              {doneTaskCount}/{todayTasks.length} 완료
-            </span>
+            <span>오늘의 조교 전달사항 · 업무</span>
+            {todayHandover?.content?.trim() && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10.5px] font-black ${
+                  todayHandover.acknowledged_at
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-indigo-100 text-indigo-800"
+                }`}
+              >
+                {todayHandover.acknowledged_at ? "전달사항 확인 ✓" : "전달사항 있음"}
+              </span>
+            )}
+            {todayTasks.length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-[#111113] text-white text-[10.5px] font-bold">
+                체크 {doneTaskCount}/{todayTasks.length}
+              </span>
+            )}
             {tasksOpen ? (
               <ChevronUp className="w-4 h-4 text-[#71717A]" />
             ) : (
@@ -2118,49 +2211,130 @@ export default function AdminTodayBoardPage() {
             href="/admin/ta-tasks"
             className="text-[12px] font-bold text-[#52525B] hover:text-[#111113]"
           >
-            업무 전체 관리 →
+            조교 업무 보드 →
           </Link>
         </div>
 
         {tasksOpen && (
-          <div className="p-4 sm:px-5 space-y-3">
-            {todayTasks.length === 0 ? (
-              <p className="text-[12.5px] text-[#71717A]">
-                {formatKoreanShortDate(recordDate)}에 등록된 조교 업무가 없습니다.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {todayTasks.map((task) => (
-                  <button
-                    key={task.id}
-                    type="button"
-                    onClick={() => toggleTaTask(task)}
-                    className={`flex items-start gap-2.5 text-left px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
-                      task.is_done
-                        ? "bg-[#FAFAFB] border-[#E4E4E7] text-[#A1A1AA] line-through"
-                        : task.priority === "high"
-                          ? "bg-amber-50/70 border-amber-200 text-[#111113]"
-                          : "bg-white border-[#E4E4E7] text-[#111113] hover:border-[#111113]"
-                    }`}
-                  >
-                    {task.is_done ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="w-4 h-4 text-[#A1A1AA] shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#52525B]">
-                          {task.class_name}
-                        </span>
-                        <span className="text-[12.5px] font-bold truncate">{task.title}</span>
-                      </div>
-                      {task.note && (
-                        <p className="text-[11px] text-[#71717A] mt-0.5 truncate">{task.note}</p>
+          <div className="p-4 sm:px-5 space-y-4">
+            {/* Freeform Prose Handover Box */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-black text-[#111113] flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                  줄글 전달사항
+                  {todayHandover?.acknowledged_at && (
+                    <span className="text-[11px] font-bold text-emerald-700">
+                      ({todayHandover.acknowledged_by || "조교"} 확인 완료 ✓)
+                    </span>
+                  )}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(handoverDraft.trim() || todayHandover?.content?.trim()) && (
+                    <button
+                      type="button"
+                      onClick={handleCopyInlineHandover}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-[#E4E4E7] hover:border-[#111113] text-[11px] font-bold text-[#52525B] cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      카톡 복사
+                    </button>
+                  )}
+                  {isAssistant && todayHandover?.content?.trim() && (
+                    <button
+                      type="button"
+                      disabled={savingHandover}
+                      onClick={handleAckInlineHandover}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
+                        todayHandover.acknowledged_at
+                          ? "bg-emerald-600 text-white"
+                          : "bg-[#111113] text-white"
+                      }`}
+                    >
+                      <Check className="w-3 h-3" />
+                      {todayHandover.acknowledged_at ? "확인 완료 ✓" : "확인 완료"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {isAssistant ? (
+                todayHandover?.content?.trim() ? (
+                  <div className="bg-indigo-50/50 border border-indigo-200 rounded-xl px-3.5 py-3 text-[13px] text-[#111113] leading-relaxed whitespace-pre-wrap">
+                    {todayHandover.content}
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-[#71717A]">
+                    {formatKoreanShortDate(recordDate)} 줄글 전달사항이 아직 없습니다.
+                  </p>
+                )
+              ) : (
+                <div className="space-y-2">
+                  <textarea
+                    rows={3}
+                    value={handoverDraft}
+                    onChange={(e) => setHandoverDraft(e.target.value)}
+                    placeholder="조교에게 전달할 내용을 카톡 보내듯 편하게 줄글로 작성하세요..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D4D4D8] bg-[#FAFAFB] focus:bg-white focus:border-[#111113] text-[13px] leading-relaxed outline-none resize-y"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#71717A]">
+                      저장하면 조교 화면에 바로 표시됩니다.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        savingHandover ||
+                        handoverDraft.trim() === (todayHandover?.content || "").trim()
+                      }
+                      onClick={handleSaveInlineHandover}
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-[#111113] hover:bg-[#27272A] disabled:opacity-40 text-white text-[12px] font-black cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {savingHandover ? "저장 중..." : "전달사항 저장"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Optional Checklist Tasks */}
+            {todayTasks.length > 0 && (
+              <div className="pt-3 border-t border-[#F1F1F4] space-y-2">
+                <span className="text-[11.5px] font-bold text-[#71717A]">체크리스트 업무</span>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {todayTasks.map((task) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => toggleTaTask(task)}
+                      className={`flex items-start gap-2.5 text-left px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
+                        task.is_done
+                          ? "bg-[#FAFAFB] border-[#E4E4E7] text-[#A1A1AA] line-through"
+                          : task.priority === "high"
+                            ? "bg-amber-50/70 border-amber-200 text-[#111113]"
+                            : "bg-white border-[#E4E4E7] text-[#111113] hover:border-[#111113]"
+                      }`}
+                    >
+                      {task.is_done ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-4 h-4 text-[#A1A1AA] shrink-0 mt-0.5" />
                       )}
-                    </div>
-                  </button>
-                ))}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#52525B]">
+                            {task.class_name}
+                          </span>
+                          <span className="text-[12.5px] font-bold truncate">{task.title}</span>
+                        </div>
+                        {task.note && (
+                          <p className="text-[11px] text-[#71717A] mt-0.5 truncate">{task.note}</p>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -2170,16 +2344,16 @@ export default function AdminTodayBoardPage() {
                   type="text"
                   value={quickTaskText}
                   onChange={(e) => setQuickTaskText(e.target.value)}
-                  placeholder="오늘 조교 업무 빠른 추가..."
+                  placeholder="체크박스 업무 빠른 추가 (선택)..."
                   className="flex-1 px-3 py-2 rounded-xl border border-[#E4E4E7] text-[12.5px] bg-[#FAFAFB] focus:bg-white focus:border-[#111113] outline-none"
                 />
                 <button
                   type="submit"
                   disabled={addingTask || !quickTaskText.trim()}
-                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#111113] text-white text-[12px] font-bold disabled:opacity-40 cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-[#D4D4D8] hover:border-[#111113] text-[#111113] text-[12px] font-bold disabled:opacity-40 cursor-pointer shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  추가
+                  체크 추가
                 </button>
               </form>
             )}

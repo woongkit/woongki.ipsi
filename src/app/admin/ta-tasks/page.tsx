@@ -9,15 +9,26 @@ import {
   Check,
   CheckCircle2,
   Circle,
+  Copy,
+  FileText,
   Flag,
   ListChecks,
   Pencil,
   Plus,
+  Save,
   Trash2,
   X,
 } from "lucide-react";
 import { getClassesForDate, getLocalTodayIso, WK_CLASSES } from "@/lib/classes";
 import { formatKoreanShortDate } from "@/lib/wk-ops";
+
+export interface TaHandoverRow {
+  task_date: string;
+  content: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string;
+  updated_at: string;
+}
 
 export interface TaTaskRow {
   id: string;
@@ -67,6 +78,9 @@ export default function AdminTaTasksPage() {
 
   const [taskDate, setTaskDate] = useState(todayIso);
   const [tasks, setTasks] = useState<TaTaskRow[]>([]);
+  const [handover, setHandover] = useState<TaHandoverRow | null>(null);
+  const [handoverDraft, setHandoverDraft] = useState("");
+  const [savingHandover, setSavingHandover] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isAssistant, setIsAssistant] = useState(false);
 
@@ -99,6 +113,9 @@ export default function AdminTaTasksPage() {
       if (res.ok) {
         const json = await res.json();
         setTasks(sortTasks(json.tasks || []));
+        const h = (json.handover as TaHandoverRow | null) || null;
+        setHandover(h);
+        setHandoverDraft(h?.content || "");
         if (json.role === "assistant") setIsAssistant(true);
       }
     } finally {
@@ -109,6 +126,69 @@ export default function AdminTaTasksPage() {
   useEffect(() => {
     loadTasks(taskDate);
   }, [taskDate]);
+
+  async function handleSaveHandover() {
+    setSavingHandover(true);
+    try {
+      const res = await fetch("/api/admin/ta-tasks", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task_date: taskDate,
+          content: handoverDraft,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "전달사항 저장 실패");
+        return;
+      }
+      const saved = json.handover as TaHandoverRow;
+      setHandover(saved);
+      setHandoverDraft(saved?.content || "");
+      toast.success(
+        saved?.content?.trim()
+          ? `${formatKoreanShortDate(taskDate)} 조교 전달사항을 저장했습니다.`
+          : "전달사항을 비웠습니다."
+      );
+    } finally {
+      setSavingHandover(false);
+    }
+  }
+
+  async function handleToggleAcknowledge() {
+    if (!handover?.content?.trim()) return;
+    const nextAck = !handover.acknowledged_at;
+    setSavingHandover(true);
+    try {
+      const res = await fetch("/api/admin/ta-tasks", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task_date: taskDate,
+          action: "acknowledge",
+          acknowledged: nextAck,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "확인 상태 변경 실패");
+        return;
+      }
+      setHandover(json.handover as TaHandoverRow);
+      toast.success(nextAck ? "전달사항을 확인 완료 처리했습니다." : "확인 표시를 해제했습니다.");
+    } finally {
+      setSavingHandover(false);
+    }
+  }
+
+  async function handleCopyHandover() {
+    const text = handoverDraft.trim() || handover?.content?.trim() || "";
+    if (!text) return;
+    const header = `[${formatKoreanShortDate(taskDate) || taskDate} 조교 전달사항]`;
+    await navigator.clipboard.writeText(`${header}\n${text}`);
+    toast.success("조교 전달사항을 복사했습니다.");
+  }
 
   async function handleAddTask(e: React.FormEvent) {
     e.preventDefault();
@@ -341,12 +421,123 @@ export default function AdminTaTasksPage() {
           </div>
         </div>
 
-        {/* Date Summary & Progress Bar */}
+        {/* Freeform Prose Handover Card (줄글 전달사항 — 최상단) */}
+        <div className="bg-white border-2 border-[#111113] rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 bg-[#111113] text-white flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <FileText className="w-4 h-4" />
+              <h2 className="text-[14.5px] font-black">
+                {formatKoreanShortDate(taskDate)} 조교 전달사항 (줄글)
+              </h2>
+              {handover?.content?.trim() ? (
+                handover.acknowledged_at ? (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10.5px] font-black tabular-nums">
+                    {handover.acknowledged_by || "조교"} 확인 완료 ✓ (
+                    {new Date(handover.acknowledged_at).toLocaleTimeString("ko-KR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                    )
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#111113] text-[10.5px] font-black">
+                    조교 확인 대기 중
+                  </span>
+                )
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {(handoverDraft.trim() || handover?.content?.trim()) && (
+                <button
+                  type="button"
+                  onClick={handleCopyHandover}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  카톡 복사
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="p-5 space-y-3">
+            {isAssistant ? (
+              handover?.content?.trim() ? (
+                <div className="space-y-4">
+                  <div className="bg-[#FAFAFB] border border-slate-200 rounded-xl p-4 text-[14px] text-[#111113] leading-relaxed whitespace-pre-wrap">
+                    {handover.content}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11.5px] text-slate-500">
+                      {handover.updated_at &&
+                        `마지막 수정: ${new Date(handover.updated_at).toLocaleTimeString("ko-KR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingHandover}
+                      onClick={handleToggleAcknowledge}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                        handover.acknowledged_at
+                          ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                          : "bg-[#111113] text-white hover:bg-[#27272A]"
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      {handover.acknowledged_at ? "확인 완료됨 ✓ (클릭해 취소)" : "전달사항 확인 완료"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 py-4 text-center">
+                  {formatKoreanShortDate(taskDate)}에 작성된 줄글 전달사항이 없습니다.
+                </p>
+              )
+            ) : (
+              <div className="space-y-3">
+                <textarea
+                  rows={5}
+                  value={handoverDraft}
+                  onChange={(e) => setHandoverDraft(e.target.value)}
+                  placeholder={`조교에게 전달할 내용을 카톡 보내듯 편하게 줄글로 작성하세요.\n예) 오늘 심학1 결석했던 백이현·신승주·채연아 오면 워마 Day 04–06 단어시험 먼저 보게 해주시고, 심학3은 18시에 선클리닉 시작할 때 듣기 SET 03 바로 틀어주세요!`}
+                  className="w-full px-4 py-3 border border-slate-300 rounded-xl text-[13.5px] text-slate-900 leading-relaxed focus:outline-none focus:border-[#111113] bg-[#FAFAFB] focus:bg-white resize-y"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11.5px] text-slate-500">
+                    저장하면 조교 대시보드(/admin)와 이 페이지 상단에 즉시 표시됩니다.
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {handoverDraft.trim() !== (handover?.content || "").trim() && (
+                      <span className="text-[11px] font-bold text-amber-700">저장 필요</span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={
+                        savingHandover ||
+                        handoverDraft.trim() === (handover?.content || "").trim()
+                      }
+                      onClick={handleSaveHandover}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-40 text-white text-xs font-black rounded-xl cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {savingHandover ? "저장 중..." : "전달사항 저장"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Date Summary & Progress Bar (Checklist) */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[15px] font-black text-[#111113]">
-                {formatKoreanShortDate(taskDate) || taskDate} 업무 현황
+              <span className="text-[14.5px] font-black text-[#111113]">
+                세부 체크리스트 업무 (선택)
               </span>
               {dayInfo.classIds.length > 0 ? (
                 <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 text-[11.5px] font-bold rounded-full">
