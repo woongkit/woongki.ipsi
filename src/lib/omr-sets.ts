@@ -357,6 +357,105 @@ const MT_G2_MINI_03_QUESTIONS: OmrQuestion[] = [
   }
 ];
 
+const MT_G2_MINI_04_QUESTIONS: OmrQuestion[] = [
+  {
+    "num": 1,
+    "answer": 3,
+    "points": 2,
+    "type": "필자의 주장",
+    "source": "2025년 3월 20번",
+    "rationale": "③ 팬은 선수에게 요구하는 만큼 자신의 의무도 고민해야 한다 (limited by a corresponding set of obligations)"
+  },
+  {
+    "num": 2,
+    "answer": 1,
+    "points": 3,
+    "type": "함축 의미",
+    "source": "2026년 6월 21번",
+    "rationale": "① evolution's clever limiting of how realistic your imagination is (상상이 현실을 완전히 대체하지 못하게 제한한 진화의 자제)"
+  },
+  {
+    "num": 3,
+    "answer": 1,
+    "points": 2,
+    "type": "글의 요지",
+    "source": "2025년 9월 22번",
+    "rationale": "① 기술은 인간을 대체하면서도 인력 수요를 늘린다 (substituting force + complementing force)"
+  },
+  {
+    "num": 4,
+    "answer": 4,
+    "points": 2,
+    "type": "도표 불일치",
+    "source": "2025학년도 수능 25번",
+    "rationale": "④ Editor 여성 비율은 2021년에 21%로 20% 이상이었음 (less than 20% in each of the three years는 불일치)"
+  },
+  {
+    "num": 5,
+    "answer": 3,
+    "points": 2,
+    "type": "내용 불일치",
+    "source": "2026학년도 수능 26번",
+    "rationale": "③ 1952년에 Borden Award를 받았고, 1년 뒤(a year later)에 Morrison Award를 수상함"
+  },
+  {
+    "num": 6,
+    "answer": 5,
+    "points": 2,
+    "type": "어법",
+    "source": "2024년 10월 29번",
+    "rationale": "⑤ given → been given (쥐들이 모르핀을 투여받은 수동 관계 → have been given)"
+  },
+  {
+    "num": 7,
+    "answer": 5,
+    "points": 2,
+    "type": "빈칸 추론",
+    "source": "2026년 3월 32번",
+    "rationale": "⑤ argued against the separation of art from life (Dewey는 미적 경험을 인간 삶의 조건에 기반하며 예술과 삶의 분리에 반대)"
+  },
+  {
+    "num": 8,
+    "answer": 4,
+    "points": 3,
+    "type": "글의 순서",
+    "source": "2025년 10월 36번",
+    "rationale": "④ (C)-(A)-(B) (물과 함께 들어오는 여분 염분 제거 설명 → 소금이 물을 흡수해 부피 증가·바다 생물 적용 → 반대로 바닷물 염도가 높을 때 탈수)"
+  },
+  {
+    "num": 9,
+    "answer": 2,
+    "points": 3,
+    "type": "문장 삽입",
+    "source": "2026년 6월 39번",
+    "rationale": "② 진정성 있는 전사적 헌신이 뒷받침되어야 성공하며, 그렇지 않으면(Otherwise) 단순한 겉치레(purpose-washing)가 됨"
+  },
+  {
+    "num": 10,
+    "answer": 3,
+    "points": 2,
+    "type": "장문 순서",
+    "source": "2026년 9월 43번",
+    "rationale": "③ (C)-(D)-(B) (남자가 연주 멈추고 번호·메모 제시 → Ridge가 문자 발송 후 가사 요청 받음 → 망설이다 가사 전송·청각장애 기타리스트임이 밝혀짐)"
+  },
+  {
+    "num": 11,
+    "answer": 3,
+    "points": 2,
+    "type": "지칭 추론",
+    "source": "2026년 9월 44번",
+    "rationale": "③ (c) he는 종이를 뒤집어 'I have a question.'이라고 쓴 기타 연주자(남자), 나머지는 모두 Ridge"
+  },
+  {
+    "num": 12,
+    "answer": 2,
+    "points": 2,
+    "type": "내용 불일치",
+    "source": "2026년 9월 45번",
+    "rationale": "② Ridge는 자신이 쓴 가사를 누구와도 공유한 적이 없었음 (had never shared anything he'd written with anyone)"
+  }
+];
+
 const ANTIFREEZE_VOL1_QUESTIONS: OmrQuestion[] = [
   {
     "num": 1,
@@ -1272,6 +1371,16 @@ export const OMR_EXAM_SETS: OmrExamSet[] = [
     questions: MT_G2_MINI_03_QUESTIONS,
   },
   {
+    key: "mt-g2-mini-04",
+    shortTitle: "마더텅 고2 미니모고 4회",
+    title: "[심학2] 마더텅 고2 미니모고 4회차",
+    subtitle: "2027 마더텅 20분 미니모의고사 고2 영어 · 12문항 (27점 만점 · 12/30 과제)",
+    targetClasses: ["심학2"],
+    defaultClass: "심학2",
+    supportsDayFilter: false,
+    questions: MT_G2_MINI_04_QUESTIONS,
+  },
+  {
     key: "antifreeze-vol1",
     shortTitle: "ANTIFREEZE! VOL. 1",
     title: "[심학1·교하1] ANTIFREEZE! VOL. 1",
@@ -1301,6 +1410,27 @@ export const OMR_EXAM_SETS: OmrExamSet[] = [
       { num: 8, answer: 3, points: 10, type: "부적절 어휘", source: "마더텅 2회차 06번 변형", rationale: "③ 초기 구매자는 성능 중시·가격에 덜 민감 → more를 less로 수정" },
       { num: 9, answer: 1, points: 10, type: "요약문 완성", source: "마더텅 2회차 06번 변형", rationale: "대체재 부족·성능 중시·높은 가격을 품질(quality) 신호로 인식 → 낮은(low) 가격 탄력성" },
       { num: 10, answer: 5, points: 10, type: "빈칸 추론", source: "고2 내신 실전 변형", rationale: "인출 시의 어려움은 실패가 아니라 장기 학습을 만드는 핵심 과정" },
+    ],
+  },
+  {
+    key: "simhak2-w3-weekly",
+    shortTitle: "심학2 3주차 주간테스트",
+    title: "[심학2] 윈터 3주차 주간테스트 (10문항)",
+    subtitle: "어법끝 UNIT 02–03 · 마더텅 3–4회차 혼합 변형 · 100점 만점",
+    targetClasses: ["심학2"],
+    defaultClass: "심학2",
+    supportsDayFilter: false,
+    questions: [
+      { num: 1, answer: 3, points: 10, type: "어법 선택", source: "어법끝 UNIT 02–03", rationale: "(A) 복수명사 temperatures → those / (B) in 2013 과거 → left / (C) 시간 부사절 when → rise" },
+      { num: 2, answer: 4, points: 10, type: "밑줄 어법", source: "어법끝 UNIT 02–03", rationale: "④ Once 조건·시간 부사절에서는 현재시제가 미래 대신 → will finish를 finishes로 수정" },
+      { num: 3, answer: 2, points: 10, type: "옳은 문장 묶음", source: "어법끝 UNIT 02–03 종합", rationale: "(a), (c), (e)가 옳음. (b) three years ago → discovered / (d) as soon as → arrives" },
+      { num: 4, answer: 5, points: 10, type: "어색한 문장", source: "어법끝 UNIT 03 Pt 07", rationale: "⑤ about a decade ago(명백한 과거 부사구)는 현재완료 불가 → exploded" },
+      { num: 5, answer: 1, points: 10, type: "명사절 vs 부사절", source: "어법끝 UNIT 03 Pt 08", rationale: "(A) not sure if 명사절 → will yield / (B) as long as 조건 부사절 → stays" },
+      { num: 6, answer: 2, points: 10, type: "문맥 어휘", source: "마더텅 3회차 04번 변형", rationale: "distract(주의를 산만하게 하다) - fragmentation(분절화) - critical(비판적인)" },
+      { num: 7, answer: 4, points: 10, type: "내용 불일치", source: "마더텅 3회차 04번 변형", rationale: "④ 무한 스크롤과 알림은 심리학·영리적 동기에 뿌리를 둔 의도적 설계 선택으로 다뤄짐" },
+      { num: 8, answer: 3, points: 10, type: "부적절 어휘", source: "마더텅 3회차 08번 변형", rationale: "③ 같은 인프라가 진화하는 용도를 뒷받침 → stagnant를 evolving으로 수정" },
+      { num: 9, answer: 1, points: 10, type: "요약문 완성", source: "마더텅 3회차 08번 변형", rationale: "변화·진화하는(evolving) 용도를 뒷받침하므로 온라인 쇼핑 시대에도 지속될(persist) 수 있음" },
+      { num: 10, answer: 5, points: 10, type: "빈칸 추론", source: "마더텅 4회차 01번 변형", rationale: "팬의 권리는 상응하는 일련의 의무에 의해 제한됨 (limited by a corresponding set of obligations)" },
     ],
   },
   {
