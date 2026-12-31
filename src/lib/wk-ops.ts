@@ -12,6 +12,7 @@ export interface DailyRecord {
   record_date: string; // YYYY-MM-DD
   week_label: string;  // e.g. '12월 3주차'
   attendance: AttendanceStatus;
+  vocab_entered?: boolean;
   clinic_entered?: boolean;
   vocab_score: number; // 0~100
   vocab_range?: string | null; // e.g. '워마 Day 04–06'
@@ -289,6 +290,7 @@ export interface RetestStatusMeta {
 }
 
 export function isRetestTargetRecord(rec: DailyRecord): boolean {
+  if (rec.attendance !== "absent" && rec.vocab_entered === false) return false;
   return Boolean(
     rec.retest_required || (rec.attendance !== "absent" && rec.vocab_score < 90)
   );
@@ -1406,11 +1408,14 @@ export function buildAutoWeeklyFeedback(params: {
     };
   }
 
-  if (rec.attendance !== "absent" && rec.clinic_entered === false) {
+  if (rec.attendance !== "absent" && (rec.clinic_entered === false || rec.vocab_entered === false)) {
+    const waitingParts: string[] = [];
+    if (rec.vocab_entered === false) waitingParts.push("단어 점수");
+    if (rec.clinic_entered === false) waitingParts.push("과제·클리닉");
     return {
-      attitude: `${studentName} 학생은 ${formatKoreanShortDate(rec.record_date) || weekLabel} 출결(${ATTENDANCE_META[rec.attendance].label})만 체크된 상태입니다.`,
-      diagnosis: "단어·과제·클리닉 탭에서 점수와 등급을 저장하면 자동 피드백이 완성됩니다.",
-      prescription: "단어·클리닉 입력 후 맞춤 처방 문구가 생성됩니다.",
+      attitude: `${studentName} 학생은 ${formatKoreanShortDate(rec.record_date) || weekLabel} 출결(${ATTENDANCE_META[rec.attendance].label})이 저장된 상태입니다.`,
+      diagnosis: `${waitingParts.join(" · ")} 입력을 저장하면 학부모 피드백이 자동 완성됩니다.`,
+      prescription: "모든 항목 입력 후 맞춤 처방 문구가 생성됩니다.",
       fullKakaoText: "",
       latest: rec,
       trendTags: [],

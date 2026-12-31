@@ -161,7 +161,26 @@ function stripFollowupTagFromMemo(memo: string): string {
   return applyClinicFollowupToMemo(memo || "", "");
 }
 
-function getRowValidation(d: RowDraft): {
+type BoardTab = "attendance" | "vocab" | "clinic";
+
+function getVocabValidation(d: RowDraft): {
+  missingRequired: string[];
+  missingWarnings: string[];
+  isComplete: boolean;
+} {
+  if (d.attendance === "absent") {
+    return { missingRequired: [], missingWarnings: [], isComplete: true };
+  }
+  const missingRequired: string[] = [];
+  if (d.vocab_score.trim() === "") missingRequired.push("단어 점수");
+  return {
+    missingRequired,
+    missingWarnings: [],
+    isComplete: missingRequired.length === 0,
+  };
+}
+
+function getClinicValidation(d: RowDraft): {
   missingRequired: string[];
   missingWarnings: string[];
   isComplete: boolean;
@@ -172,16 +191,8 @@ function getRowValidation(d: RowDraft): {
   const missingRequired: string[] = [];
   const missingWarnings: string[] = [];
 
-  if (!d.attendance) missingRequired.push("출결");
-  if (d.vocab_score.trim() === "") missingRequired.push("단어 점수");
   if (!d.homework_status) missingRequired.push("이전 과제");
   if (!d.clinic_grade) missingRequired.push("클리닉 등급");
-
-  const vocabNum = d.vocab_score.trim() === "" ? null : Number(d.vocab_score);
-  const isVocabSkipped = vocabNum === 0 && /미구매|미응시/.test(d.memo);
-  if (vocabNum !== null && !Number.isNaN(vocabNum) && vocabNum < 90 && !isVocabSkipped && !d.retest_date) {
-    missingWarnings.push("재시험 일자");
-  }
 
   if (d.clinic_grade === "C" || d.clinic_grade === "incomplete") {
     if (!d.followup_plan) {
@@ -204,7 +215,7 @@ export default function AdminTodayBoardPage() {
   const dayInfo = useMemo(() => getClassesForDate(recordDate), [recordDate]);
 
   const [selectedClass, setSelectedClass] = useState<string>("today");
-  const [boardTab, setBoardTab] = useState<"attendance" | "clinic">("attendance");
+  const [boardTab, setBoardTab] = useState<BoardTab>("attendance");
   const [onlyIncomplete, setOnlyIncomplete] = useState(false);
 
   const [students, setStudents] = useState<WkStudentRow[]>([]);
@@ -508,33 +519,22 @@ export default function AdminTodayBoardPage() {
     const isFirstDay = stu ? getStudentDateStatus(stu, recordDate).status === "first_day" : false;
     const rec = recordByStudentId.get(studentId);
     if (rec) {
-      // Attendance-only row: keep attendance saved, leave vocab/hw/clinic genuinely blank!
-      if (rec.attendance !== "absent" && rec.clinic_entered === false) {
-        return {
-          attendance: rec.attendance,
-          vocab_score: "",
-          vocab_range: resolveRecordVocabRange(rec) || defaultRange,
-          homework_status: isFirstDay ? "none" : null,
-          clinic_grade: null,
-          followup_plan: "",
-          retest_date: "",
-          makeup_date: "",
-          memo: stripFollowupTagFromMemo(rec.memo || ""),
-        };
-      }
+      const isAbsentRec = rec.attendance === "absent";
+      const vocabBlank = !isAbsentRec && rec.vocab_entered === false;
+      const clinicBlank = !isAbsentRec && rec.clinic_entered === false;
       const detectedPlan =
-        rec.clinic_grade === "C" || rec.clinic_grade === "incomplete"
+        !clinicBlank && (rec.clinic_grade === "C" || rec.clinic_grade === "incomplete")
           ? detectClinicFollowup(rec.memo, rec.makeup_date)
           : "";
       return {
         attendance: rec.attendance,
-        vocab_score: String(rec.vocab_score),
+        vocab_score: vocabBlank ? "" : String(rec.vocab_score),
         vocab_range: resolveRecordVocabRange(rec) || defaultRange,
-        homework_status: rec.homework_status,
-        clinic_grade: rec.clinic_grade,
+        homework_status: clinicBlank ? (isFirstDay ? "none" : null) : rec.homework_status,
+        clinic_grade: clinicBlank ? null : rec.clinic_grade,
         followup_plan: detectedPlan,
         retest_date: rec.retest_date || "",
-        makeup_date: rec.makeup_date || "",
+        makeup_date: clinicBlank ? "" : rec.makeup_date || "",
         memo: stripFollowupTagFromMemo(rec.memo || ""),
       };
     }
@@ -581,7 +581,7 @@ export default function AdminTodayBoardPage() {
 
   function buildAttendanceOnlyPayload(stu: WkStudentRow, d: RowDraft) {
     if (d.attendance === "absent") {
-      return buildPayloadFromDraft(stu, d);
+      return buildAbsentPayload(stu, d);
     }
     return {
       student_id: stu.id,
@@ -589,54 +589,110 @@ export default function AdminTodayBoardPage() {
       record_date: recordDate,
       week_label: weekLabel,
       attendance: d.attendance!,
+      vocab_entered: false,
       clinic_entered: false,
     };
   }
 
-  function buildPayloadFromDraft(stu: WkStudentRow, d: RowDraft) {
-    const isAbsent = d.attendance === "absent";
+  function buildAbsentPayload(stu: WkStudentRow, d: RowDraft) {
+    const baseMemo = d.memo.trim() || "결석 보충 (복습 영상 + 단어 시험 + 클리닉·주간테스트)";
+    const finalMemo = applyClinicFollowupToMemo(baseMemo, d.followup_plan);
+    return {
+      student_id: stu.id,
+      class_name: normalizeClassName(stu.class_name),
+      record_date: recordDate,
+      week_label: weekLabel,
+      attendance: "absent" as AttendanceStatus,
+      vocab_entered: true,
+      clinic_entered: true,
+      vocab_score: 0,
+      vocab_range:
+        d.vocab_range.trim() ||
+        getScheduledVocabRange(normalizeClassName(stu.class_name), recordDate)?.label ||
+        null,
+      homework_status: "none" as HomeworkStatus,
+      clinic_grade: "incomplete" as ClinicGrade,
+      retest_required: true,
+      retest_date: d.retest_date || null,
+      retest_reason: "결석 보충",
+      weekend_summon: true,
+      makeup_date: d.followup_plan === "custom_date" && d.makeup_date ? d.makeup_date : null,
+      memo: finalMemo,
+    };
+  }
+
+  function buildVocabOnlyPayload(stu: WkStudentRow, d: RowDraft) {
+    if (d.attendance === "absent") {
+      return buildAbsentPayload(stu, d);
+    }
     const score =
-      isAbsent || d.vocab_score.trim() === ""
-        ? 0
-        : Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
-    const hw: HomeworkStatus = d.homework_status || "done";
-    const grade: ClinicGrade = isAbsent ? "incomplete" : d.clinic_grade || "A";
-    const isVocabSkipped = !isAbsent && score === 0 && /미구매|미응시/.test(d.memo);
-    const baseMemo = isAbsent
-      ? d.memo.trim() || "결석 보충 (복습 영상 + 단어 시험 + 클리닉·주간테스트)"
-      : d.memo;
-    const finalMemo =
-      isAbsent || grade === "C" || grade === "incomplete"
-        ? applyClinicFollowupToMemo(baseMemo, d.followup_plan)
-        : stripFollowupTagFromMemo(baseMemo);
+      d.vocab_score.trim() === "" ? 0 : Math.max(0, Math.min(100, Number(d.vocab_score) || 0));
+    const isVocabSkipped = score === 0 && /미구매|미응시/.test(d.memo);
+    const existing = recordByStudentId.get(stu.id);
+    // Preserve existing clinic memo while syncing the "단어 미응시" tag if toggled in vocab tab
+    const existingParts = (existing?.memo || "")
+      .split(/\s+\/\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s && s !== "단어 미응시");
+    const nextMemo = isVocabSkipped
+      ? Array.from(new Set([...existingParts, "단어 미응시"])).join(" / ")
+      : existingParts.join(" / ");
 
     return {
       student_id: stu.id,
       class_name: normalizeClassName(stu.class_name),
       record_date: recordDate,
       week_label: weekLabel,
-      attendance: d.attendance!,
-      clinic_entered: true,
-      vocab_score: isAbsent ? 0 : score,
+      attendance: d.attendance || "present",
+      vocab_entered: true,
+      clinic_entered: false, // API preserves true if clinic was already saved
+      vocab_score: score,
       vocab_range:
         d.vocab_range.trim() ||
         getScheduledVocabRange(normalizeClassName(stu.class_name), recordDate)?.label ||
         null,
-      homework_status: isAbsent ? "none" : hw,
+      retest_required: !isVocabSkipped && score < 90,
+      retest_date: score < 90 && !isVocabSkipped && d.retest_date ? d.retest_date : null,
+      ...(isVocabSkipped || (existing?.memo || "").includes("단어 미응시") ? { memo: nextMemo } : {}),
+    };
+  }
+
+  function buildClinicOnlyPayload(stu: WkStudentRow, d: RowDraft) {
+    if (d.attendance === "absent") {
+      return buildAbsentPayload(stu, d);
+    }
+    const hw: HomeworkStatus = d.homework_status || "done";
+    const grade: ClinicGrade = d.clinic_grade || "A";
+    const finalMemo =
+      grade === "C" || grade === "incomplete"
+        ? applyClinicFollowupToMemo(d.memo, d.followup_plan)
+        : stripFollowupTagFromMemo(d.memo);
+
+    return {
+      student_id: stu.id,
+      class_name: normalizeClassName(stu.class_name),
+      record_date: recordDate,
+      week_label: weekLabel,
+      attendance: d.attendance || "present",
+      vocab_entered: false, // API preserves true if vocab was already saved
+      clinic_entered: true,
+      homework_status: hw,
       clinic_grade: grade,
-      retest_required: isAbsent ? true : !isVocabSkipped && score < 90,
-      retest_date:
-        (isAbsent || score < 90) && d.retest_date ? d.retest_date : null,
-      ...(isAbsent ? { retest_reason: "결석 보충" } : {}),
-      weekend_summon: isAbsent,
+      weekend_summon: false,
       makeup_date:
-        (isAbsent || grade === "C" || grade === "incomplete") &&
+        (grade === "C" || grade === "incomplete") &&
         d.followup_plan === "custom_date" &&
         d.makeup_date
           ? d.makeup_date
           : null,
       memo: finalMemo,
     };
+  }
+
+  function buildPayloadForTab(tab: BoardTab, stu: WkStudentRow, d: RowDraft) {
+    if (tab === "attendance") return buildAttendanceOnlyPayload(stu, d);
+    if (tab === "vocab") return buildVocabOnlyPayload(stu, d);
+    return buildClinicOnlyPayload(stu, d);
   }
 
   async function handleAttendanceClick(stu: WkStudentRow, status: AttendanceStatus) {
@@ -682,20 +738,24 @@ export default function AdminTodayBoardPage() {
   async function handleSaveSingle(
     stu: WkStudentRow,
     forcePartial = false,
-    attendanceOnly = false
+    targetTab: BoardTab = boardTab
   ) {
     const d = getRowDraft(stu.id);
-    if (!d.attendance) {
+    if (targetTab === "attendance" && !d.attendance) {
       toast.error("먼저 출결 상태를 선택해 주세요.");
       return;
     }
-    if (!attendanceOnly) {
-      const validation = getRowValidation(d);
-      if (
-        !forcePartial &&
-        (validation.missingRequired.length > 0 || validation.missingWarnings.length > 0)
-      ) {
-        const list = [...validation.missingRequired, ...validation.missingWarnings].join(", ");
+    if (!forcePartial && targetTab === "vocab") {
+      const v = getVocabValidation(d);
+      if (!v.isComplete) {
+        toast.error(`${stu.name}: [${v.missingRequired.join(", ")}] 항목을 입력해 주세요.`);
+        return;
+      }
+    }
+    if (!forcePartial && targetTab === "clinic") {
+      const v = getClinicValidation(d);
+      if (!v.isComplete) {
+        const list = [...v.missingRequired, ...v.missingWarnings].join(", ");
         toast.error(`${stu.name}: [${list}] 항목을 먼저 확인해 주세요!`);
         return;
       }
@@ -703,9 +763,7 @@ export default function AdminTodayBoardPage() {
 
     setSavingId(stu.id);
     try {
-      const payload = attendanceOnly
-        ? buildAttendanceOnlyPayload(stu, d)
-        : buildPayloadFromDraft(stu, d);
+      const payload = buildPayloadForTab(targetTab, stu, d);
       const res = await fetch("/api/admin/daily-records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -732,23 +790,38 @@ export default function AdminTodayBoardPage() {
         delete copy[stu.id];
         return copy;
       });
-      toast.success(attendanceOnly ? `${stu.name} 출결 저장 완료` : `${stu.name} 저장 완료`);
+      const label =
+        targetTab === "attendance"
+          ? "출결"
+          : targetTab === "vocab"
+            ? "단어 점수"
+            : "과제·클리닉";
+      toast.success(`${stu.name} ${label} 저장 완료`);
     } finally {
       setSavingId(null);
     }
   }
 
-  async function handleBulkSave(forcePartial = false, attendanceOnly = false) {
+  async function handleBulkSave(forcePartial = false, targetTab: BoardTab = boardTab) {
     const targets = classStudents.filter((s) => drafts[s.id]);
     if (targets.length === 0) return;
 
-    const toDelete = targets.filter((s) => drafts[s.id].attendance === null);
-    const toUpsert = targets.filter((s) => drafts[s.id].attendance !== null);
+    const toDelete =
+      targetTab === "attendance"
+        ? targets.filter((s) => drafts[s.id].attendance === null)
+        : [];
+    const toUpsert =
+      targetTab === "attendance"
+        ? targets.filter((s) => drafts[s.id].attendance !== null)
+        : targets;
 
-    if (!forcePartial && !attendanceOnly) {
+    if (!forcePartial && targetTab !== "attendance") {
       const issues: Array<{ studentId: string; name: string; items: string[] }> = [];
       for (const stu of toUpsert) {
-        const v = getRowValidation(drafts[stu.id]);
+        const v =
+          targetTab === "vocab"
+            ? getVocabValidation(drafts[stu.id])
+            : getClinicValidation(drafts[stu.id]);
         const allMissing = [...v.missingRequired, ...v.missingWarnings];
         if (allMissing.length > 0) {
           issues.push({ studentId: stu.id, name: stu.name, items: allMissing });
@@ -766,9 +839,7 @@ export default function AdminTodayBoardPage() {
     try {
       if (toUpsert.length > 0) {
         const items = toUpsert.map((stu) =>
-          attendanceOnly
-            ? buildAttendanceOnlyPayload(stu, drafts[stu.id])
-            : buildPayloadFromDraft(stu, drafts[stu.id])
+          buildPayloadForTab(targetTab, stu, drafts[stu.id])
         );
         const res = await fetch("/api/admin/daily-records", {
           method: "POST",
@@ -1013,12 +1084,12 @@ export default function AdminTodayBoardPage() {
   // Progress & completion stats across current classStudents
   const progressStats = useMemo(() => {
     let attendanceSaved = 0;
+    let vocabSaved = 0;
+    let clinicSaved = 0;
     let presentCount = 0;
     let lateCount = 0;
     let earlyCount = 0;
     let absentCount = 0;
-    let savedComplete = 0;
-    let draftIncomplete = 0;
     let retestCount = 0;
     let feedbackSent = 0;
     let qrAvailableCount = 0;
@@ -1026,7 +1097,6 @@ export default function AdminTodayBoardPage() {
     for (const s of classStudents) {
       const rec = recordByStudentId.get(s.id);
       const d = getRowDraft(s.id);
-      const v = getRowValidation(d);
       const isDirty = Boolean(drafts[s.id]);
 
       if (rec && !isDirty) {
@@ -1037,11 +1107,19 @@ export default function AdminTodayBoardPage() {
       else if (d.attendance === "early_leave") earlyCount += 1;
       else if (d.attendance === "absent") absentCount += 1;
 
-      if (rec && !isDirty && (rec.attendance === "absent" || rec.clinic_entered !== false) && v.isComplete) {
-        savedComplete += 1;
-      } else if (!v.isComplete || !rec || (rec.attendance !== "absent" && rec.clinic_entered === false)) {
-        draftIncomplete += 1;
-      }
+      const isVocabComplete =
+        rec &&
+        !isDirty &&
+        (rec.attendance === "absent" ||
+          (rec.vocab_entered !== false && getVocabValidation(d).isComplete));
+      if (isVocabComplete) vocabSaved += 1;
+
+      const isClinicComplete =
+        rec &&
+        !isDirty &&
+        (rec.attendance === "absent" ||
+          (rec.clinic_entered !== false && getClinicValidation(d).isComplete));
+      if (isClinicComplete) clinicSaved += 1;
 
       if (rec?.retest_required && !rec.retest_completed) retestCount += 1;
       if (rec?.feedback_sent) feedbackSent += 1;
@@ -1049,22 +1127,24 @@ export default function AdminTodayBoardPage() {
     }
 
     const total = classStudents.length;
-    const pct = total > 0 ? Math.round((savedComplete / total) * 100) : 0;
     const attendancePct = total > 0 ? Math.round((attendanceSaved / total) * 100) : 0;
+    const vocabPct = total > 0 ? Math.round((vocabSaved / total) * 100) : 0;
+    const clinicPct = total > 0 ? Math.round((clinicSaved / total) * 100) : 0;
     return {
       total,
       attendanceSaved,
       attendancePct,
+      vocabSaved,
+      vocabPct,
+      clinicSaved,
+      clinicPct,
       presentCount,
       lateCount,
       earlyCount,
       absentCount,
-      savedComplete,
-      draftIncomplete,
       retestCount,
       feedbackSent,
       qrAvailableCount,
-      pct,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classStudents, recordByStudentId, drafts, qrScoreByStudentId]);
@@ -1082,12 +1162,19 @@ export default function AdminTodayBoardPage() {
       if (boardTab === "attendance") {
         return !rec || Boolean(drafts[s.id]) || !d.attendance;
       }
-      const v = getRowValidation(d);
+      if (boardTab === "vocab") {
+        return (
+          !rec ||
+          Boolean(drafts[s.id]) ||
+          (rec.attendance !== "absent" && rec.vocab_entered === false) ||
+          !getVocabValidation(d).isComplete
+        );
+      }
       return (
         !rec ||
         Boolean(drafts[s.id]) ||
         (rec.attendance !== "absent" && rec.clinic_entered === false) ||
-        !v.isComplete
+        !getClinicValidation(d).isComplete
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1312,8 +1399,7 @@ export default function AdminTodayBoardPage() {
               </span>
             </div>
             <p className="text-[12.5px] text-[#71717A] mt-1">
-              <strong>① 출결 체크</strong>에서 빠르게 출석을 저장한 뒤, 수업·클리닉 후{" "}
-              <strong>② 단어 · 과제 · 클리닉</strong>을 따로 입력하세요.
+              <strong>① 출결</strong> → <strong>② 단어시험</strong> → <strong>③ 과제 · 클리닉</strong>을 각각 따로 빠르게 저장하세요.
             </p>
             {(() => {
               const targetClasses =
@@ -1438,77 +1524,70 @@ export default function AdminTodayBoardPage() {
           })}
         </div>
 
-        {/* Separated Workflow Tabs: ① 출결 체크 vs ② 단어 · 과제 · 클리닉 */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              setBoardTab("attendance");
-              setSaveIssues([]);
-            }}
-            className={`flex items-center justify-between gap-2 px-4 py-3 rounded-xl border-2 text-left transition-all cursor-pointer ${
-              boardTab === "attendance"
-                ? "bg-[#111113] text-white border-[#111113] shadow-xs"
-                : "bg-white text-[#3F3F46] border-[#E4E4E7] hover:border-[#111113]"
-            }`}
-          >
-            <div>
-              <p className="text-[13.5px] font-black">① 출결 체크</p>
-              <p
-                className={`text-[11px] mt-0.5 ${
-                  boardTab === "attendance" ? "text-white/75" : "text-[#71717A]"
+        {/* Separated 3-Step Workflow Tabs: ① 출결 · ② 단어시험 · ③ 과제 · 클리닉 */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+          {(
+            [
+              {
+                id: "attendance" as BoardTab,
+                title: "① 출결 체크",
+                desc: "출석·지각·결석만 빠르게 저장",
+                done: progressStats.attendanceSaved,
+              },
+              {
+                id: "vocab" as BoardTab,
+                title: "② 단어시험 점수",
+                desc: "단어 점수·범위·재시일만 별도 저장",
+                done: progressStats.vocabSaved,
+              },
+              {
+                id: "clinic" as BoardTab,
+                title: "③ 과제 · 클리닉",
+                desc: "이전 과제·클리닉 등급·코멘트 기록",
+                done: progressStats.clinicSaved,
+              },
+            ] as const
+          ).map((t) => {
+            const active = boardTab === t.id;
+            const allDone = t.done === progressStats.total && progressStats.total > 0;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setBoardTab(t.id);
+                  setSaveIssues([]);
+                }}
+                className={`flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                  active
+                    ? "bg-[#111113] text-white border-[#111113] shadow-xs"
+                    : "bg-white text-[#3F3F46] border-[#E4E4E7] hover:border-[#111113]"
                 }`}
               >
-                수업 시작 시 출석·지각·결석만 빠르게 저장
-              </p>
-            </div>
-            <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
-                boardTab === "attendance"
-                  ? "bg-white/15 text-white"
-                  : progressStats.attendanceSaved === progressStats.total && progressStats.total > 0
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-[#F4F4F5] text-[#111113]"
-              }`}
-            >
-              {progressStats.attendanceSaved}/{progressStats.total}명
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setBoardTab("clinic");
-              setSaveIssues([]);
-            }}
-            className={`flex items-center justify-between gap-2 px-4 py-3 rounded-xl border-2 text-left transition-all cursor-pointer ${
-              boardTab === "clinic"
-                ? "bg-[#111113] text-white border-[#111113] shadow-xs"
-                : "bg-white text-[#3F3F46] border-[#E4E4E7] hover:border-[#111113]"
-            }`}
-          >
-            <div>
-              <p className="text-[13.5px] font-black">② 단어 · 과제 · 클리닉</p>
-              <p
-                className={`text-[11px] mt-0.5 ${
-                  boardTab === "clinic" ? "text-white/75" : "text-[#71717A]"
-                }`}
-              >
-                단어 점수·과제·클리닉 등급·코멘트 메모 입력
-              </p>
-            </div>
-            <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
-                boardTab === "clinic"
-                  ? "bg-white/15 text-white"
-                  : progressStats.savedComplete === progressStats.total && progressStats.total > 0
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {progressStats.savedComplete}/{progressStats.total}명
-            </span>
-          </button>
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-black">{t.title}</p>
+                  <p
+                    className={`text-[11px] mt-0.5 truncate ${
+                      active ? "text-white/75" : "text-[#71717A]"
+                    }`}
+                  >
+                    {t.desc}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
+                    active
+                      ? "bg-white/15 text-white"
+                      : allDone
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-[#F4F4F5] text-[#111113]"
+                  }`}
+                >
+                  {t.done}/{progressStats.total}명
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Context-Aware Progress Bar + Quick Batch Actions */}
@@ -1536,7 +1615,7 @@ export default function AdminTodayBoardPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleBulkSave(false, true)}
+                    onClick={() => handleBulkSave(false, "attendance")}
                     disabled={bulkSaving || dirtyStudentIds.length === 0}
                     className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-[11.5px] font-black cursor-pointer ${
                       dirtyStudentIds.length > 0
@@ -1560,23 +1639,92 @@ export default function AdminTodayBoardPage() {
                 />
               </div>
             </>
+          ) : boardTab === "vocab" ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[13px] font-black text-[#111113]">
+                    단어시험 저장 {progressStats.vocabSaved} / {progressStats.total}명
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                      progressStats.vocabSaved === progressStats.total && progressStats.total > 0
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {progressStats.vocabSaved === progressStats.total && progressStats.total > 0
+                      ? "단어 입력 완료!"
+                      : `미입력 ${progressStats.total - progressStats.vocabSaved}명`}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setOnlyIncomplete((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold border transition-colors cursor-pointer ${
+                      onlyIncomplete
+                        ? "bg-amber-600 text-white border-amber-600"
+                        : "bg-white text-[#3F3F46] border-[#D4D4D8] hover:border-[#111113]"
+                    }`}
+                  >
+                    <Filter className="w-3.5 h-3.5" />
+                    {onlyIncomplete ? "미입력만 보는 중" : "미입력만 보기"}
+                  </button>
+                  {progressStats.qrAvailableCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleApplyAllQrScores}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11.5px] font-bold cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      오늘 QR 단어점수 불러오기 ({progressStats.qrAvailableCount}명)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleBulkSave(false, "vocab")}
+                    disabled={bulkSaving || dirtyStudentIds.length === 0}
+                    className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-[11.5px] font-black cursor-pointer ${
+                      dirtyStudentIds.length > 0
+                        ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        : "bg-[#E4E4E7] text-[#A1A1AA] cursor-not-allowed"
+                    }`}
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {bulkSaving
+                      ? "저장 중..."
+                      : dirtyStudentIds.length > 0
+                        ? `단어 점수 ${dirtyStudentIds.length}명 일괄 저장`
+                        : "단어 저장됨"}
+                  </button>
+                </div>
+              </div>
+              <div className="w-full h-2 bg-[#E4E4E7] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-indigo-600 transition-all duration-300"
+                  style={{ width: `${progressStats.vocabPct}%` }}
+                />
+              </div>
+            </>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <span className="text-[13px] font-black text-[#111113]">
-                    단어·클리닉 완료 {progressStats.savedComplete} / {progressStats.total}명
+                    과제·클리닉 저장 {progressStats.clinicSaved} / {progressStats.total}명
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
-                      progressStats.savedComplete === progressStats.total && progressStats.total > 0
+                      progressStats.clinicSaved === progressStats.total && progressStats.total > 0
                         ? "bg-emerald-100 text-emerald-800"
                         : "bg-amber-100 text-amber-800"
                     }`}
                   >
-                    {progressStats.savedComplete === progressStats.total && progressStats.total > 0
+                    {progressStats.clinicSaved === progressStats.total && progressStats.total > 0
                       ? "누락 0명 · 완료!"
-                      : `미완료 ${progressStats.total - progressStats.savedComplete}명`}
+                      : `미완료 ${progressStats.total - progressStats.clinicSaved}명`}
                   </span>
                 </div>
 
@@ -1607,22 +1755,12 @@ export default function AdminTodayBoardPage() {
                   >
                     과제 일괄 없음
                   </button>
-                  {progressStats.qrAvailableCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleApplyAllQrScores}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11.5px] font-bold cursor-pointer"
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                      오늘 QR 단어점수 불러오기 ({progressStats.qrAvailableCount}명)
-                    </button>
-                  )}
                 </div>
               </div>
               <div className="w-full h-2 bg-[#E4E4E7] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-emerald-600 transition-all duration-300"
-                  style={{ width: `${progressStats.pct}%` }}
+                  style={{ width: `${progressStats.clinicPct}%` }}
                 />
               </div>
             </>
@@ -1681,7 +1819,7 @@ export default function AdminTodayBoardPage() {
             </button>
             <button
               type="button"
-              onClick={() => handleBulkSave(true)}
+              onClick={() => handleBulkSave(true, boardTab)}
               disabled={bulkSaving}
               className="px-3.5 py-2 rounded-xl bg-white border border-rose-300 hover:border-rose-600 text-rose-900 text-[12px] font-bold cursor-pointer"
             >
@@ -2361,28 +2499,39 @@ export default function AdminTodayBoardPage() {
         )}
       </section>
 
-      {/* ── Step-by-Step Separated Section: ① 출결 체크 OR ② 단어 · 과제 · 클리닉 ── */}
+      {/* ── Step-by-Step Separated Section: ① 출결 / ② 단어시험 / ③ 과제 · 클리닉 ── */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-[15px] font-black text-[#111113]">
               {boardTab === "attendance"
                 ? `① 출결 체크 명단 (${classStudents.length}명)`
-                : `② 단어 · 과제 · 클리닉 입력 (${visibleStudents.filter((s) => getRowDraft(s.id).attendance !== "absent").length}명)`}
+                : boardTab === "vocab"
+                  ? `② 단어시험 점수 입력 (${visibleStudents.filter((s) => getRowDraft(s.id).attendance !== "absent").length}명)`
+                  : `③ 과제 · 클리닉 입력 (${visibleStudents.filter((s) => getRowDraft(s.id).attendance !== "absent").length}명)`}
             </h2>
             {boardTab === "attendance" && (
+              <button
+                type="button"
+                onClick={() => setBoardTab("vocab")}
+                className="text-[11.5px] font-bold text-indigo-700 hover:text-indigo-950 cursor-pointer"
+              >
+                ② 단어시험 입력으로 이동 →
+              </button>
+            )}
+            {boardTab === "vocab" && (
               <button
                 type="button"
                 onClick={() => setBoardTab("clinic")}
                 className="text-[11.5px] font-bold text-indigo-700 hover:text-indigo-950 cursor-pointer"
               >
-                단어·클리닉 입력으로 이동 →
+                ③ 과제·클리닉 입력으로 이동 →
               </button>
             )}
           </div>
           <button
             type="button"
-            onClick={() => handleBulkSave(false, boardTab === "attendance")}
+            onClick={() => handleBulkSave(false, boardTab)}
             disabled={bulkSaving || dirtyStudentIds.length === 0}
             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-black transition-all cursor-pointer ${
               dirtyStudentIds.length > 0
@@ -2396,7 +2545,9 @@ export default function AdminTodayBoardPage() {
               : dirtyStudentIds.length > 0
                 ? boardTab === "attendance"
                   ? `출결 ${dirtyStudentIds.length}명 일괄 저장`
-                  : `단어·클리닉 ${dirtyStudentIds.length}명 일괄 저장`
+                  : boardTab === "vocab"
+                    ? `단어 점수 ${dirtyStudentIds.length}명 일괄 저장`
+                    : `과제·클리닉 ${dirtyStudentIds.length}명 일괄 저장`
                 : "모두 저장됨"}
           </button>
         </div>
@@ -2491,7 +2642,7 @@ export default function AdminTodayBoardPage() {
                         {isDirty && (
                           <button
                             type="button"
-                            onClick={() => handleSaveSingle(stu, false, true)}
+                            onClick={() => handleSaveSingle(stu, false, "attendance")}
                             disabled={savingId === stu.id}
                             className="px-2.5 py-1.5 rounded-lg bg-[#111113] hover:bg-[#27272A] text-white text-[11.5px] font-bold cursor-pointer"
                           >
@@ -2575,12 +2726,239 @@ export default function AdminTodayBoardPage() {
               })}
             </div>
           )
-        ) : visibleStudents.length === 0 ? (
+        ) : boardTab === "vocab" ? (
+          /* ===== TAB 2: FAST VOCAB SCORE ENTRY ===== */
+          visibleStudents.filter((s) => getRowDraft(s.id).attendance !== "absent").length === 0 ? (
+            <div className="bg-white border border-[#E4E4E7] rounded-2xl p-10 text-center space-y-2">
+              <p className="text-[14px] font-bold text-[#111113]">
+                {onlyIncomplete
+                  ? "단어 점수 미입력 학생이 0명입니다! 모두 입력 완료되었습니다."
+                  : "단어 점수를 입력할 출석 학생이 없습니다."}
+              </p>
+              {onlyIncomplete && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyIncomplete(false)}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#111113] text-white text-[12px] font-bold cursor-pointer"
+                >
+                  전체 학생 다시 보기
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="bg-white border border-[#E4E4E7] rounded-2xl divide-y divide-[#F1F1F4] overflow-hidden">
+                {visibleStudents
+                  .filter((stu) => getRowDraft(stu.id).attendance !== "absent")
+                  .map((stu) => {
+                    const cls = normalizeClassName(stu.class_name);
+                    const saved = recordByStudentId.get(stu.id);
+                    const d = getRowDraft(stu.id);
+                    const isDirty = Boolean(drafts[stu.id]);
+                    const qr = qrScoreByStudentId.get(stu.id);
+                    const vocabNum = d.vocab_score.trim() === "" ? null : Number(d.vocab_score);
+                    const isVocabSkipped = vocabNum === 0 && /미구매|미응시/.test(d.memo);
+                    const needsRetest =
+                      vocabNum !== null &&
+                      !Number.isNaN(vocabNum) &&
+                      vocabNum < 90 &&
+                      !isVocabSkipped;
+                    const isSavedVocab =
+                      Boolean(saved && saved.vocab_entered !== false && !isDirty && d.vocab_score.trim() !== "");
+
+                    return (
+                      <div
+                        key={stu.id}
+                        className={`px-4 py-3 space-y-2 transition-colors ${
+                          isDirty
+                            ? "bg-amber-50/40"
+                            : isSavedVocab
+                              ? "bg-emerald-50/20"
+                              : "bg-white"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-md bg-[#111113] text-white text-[11px] font-black">
+                              {cls}
+                            </span>
+                            <span className="text-[14.5px] font-black text-[#111113]">
+                              {stu.name}
+                            </span>
+                            {d.attendance && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${ATTENDANCE_META[d.attendance].badgeCls}`}
+                              >
+                                {ATTENDANCE_META[d.attendance].label}
+                              </span>
+                            )}
+                            {isSavedVocab ? (
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">
+                                <Check className="w-3 h-3" /> 저장됨
+                              </span>
+                            ) : isDirty ? (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10.5px] font-bold">
+                                저장 필요
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-rose-500">
+                                미입력
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <div
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border-2 ${
+                                d.vocab_score.trim() === ""
+                                  ? "border-dashed border-rose-300 bg-rose-50/40"
+                                  : needsRetest
+                                    ? "border-amber-400 bg-amber-50"
+                                    : "border-[#111113] bg-white"
+                              }`}
+                            >
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                placeholder="점수"
+                                value={d.vocab_score}
+                                onChange={(e) =>
+                                  patchRow(stu.id, { vocab_score: e.target.value })
+                                }
+                                className="w-14 text-center text-[14.5px] font-black bg-transparent outline-none tabular-nums"
+                              />
+                              <span className="text-[11.5px] font-bold text-[#71717A]">/ 100</span>
+                            </div>
+
+                            <label className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/40 text-[11.5px]">
+                              <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <input
+                                type="text"
+                                value={d.vocab_range}
+                                onChange={(e) =>
+                                  patchRow(stu.id, { vocab_range: e.target.value })
+                                }
+                                placeholder="워마 Day 07–09"
+                                className="w-24 bg-transparent font-bold text-indigo-950 outline-none"
+                              />
+                            </label>
+
+                            <button
+                              type="button"
+                              onClick={() => patchRow(stu.id, { vocab_score: "100" })}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F4F4F5] hover:bg-[#111113] hover:text-white text-[11.5px] font-bold text-[#111113] cursor-pointer transition-colors"
+                            >
+                              100점
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchRow(stu.id, {
+                                  vocab_score: "0",
+                                  memo: d.memo.includes("단어 미응시")
+                                    ? d.memo
+                                    : d.memo.trim()
+                                      ? `${d.memo.trim()} / 단어 미응시`
+                                      : "단어 미응시",
+                                })
+                              }
+                              className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
+                                isVocabSkipped
+                                  ? "bg-[#52525B] text-white"
+                                  : "bg-[#F4F4F5] hover:bg-[#52525B] hover:text-white text-[#52525B]"
+                              }`}
+                            >
+                              미응시
+                            </button>
+
+                            {qr && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  patchRow(stu.id, { vocab_score: String(qr.score) })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-800 hover:text-white border border-indigo-200 text-[11.5px] font-black cursor-pointer"
+                              >
+                                <QrCode className="w-3 h-3" />
+                                QR {qr.score}
+                              </button>
+                            )}
+
+                            {isDirty && (
+                              <button
+                                type="button"
+                                onClick={() => handleSaveSingle(stu, false, "vocab")}
+                                disabled={savingId === stu.id}
+                                className="px-3 py-1.5 rounded-lg bg-[#111113] hover:bg-[#27272A] text-white text-[11.5px] font-black cursor-pointer"
+                              >
+                                {savingId === stu.id ? "..." : "저장"}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {needsRetest && (
+                          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11.5px]">
+                            <span className="font-black text-amber-900">
+                              ⚠ 90점 미만 → 재시험 자동 등록 · 재시일(선택):
+                            </span>
+                            <input
+                              type="date"
+                              value={d.retest_date}
+                              onChange={(e) =>
+                                patchRow(stu.id, { retest_date: e.target.value })
+                              }
+                              className="px-2 py-0.5 rounded-lg border border-amber-300 bg-white font-bold text-[#111113] outline-none"
+                            />
+                            <span className="text-amber-800">
+                              {d.retest_date
+                                ? `(${formatKoreanShortDate(d.retest_date)})`
+                                : "미입력 시 재시험 관리 '일정 조율 필요'에 자동 등록"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+
+              {classStudents.filter((s) => getRowDraft(s.id).attendance === "absent").length > 0 && (
+                <div className="bg-rose-50/50 border border-rose-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-black text-rose-900">
+                      결석 학생 (
+                      {classStudents.filter((s) => getRowDraft(s.id).attendance === "absent").length}
+                      명 · 단어 보충 자동 등록됨):
+                    </span>
+                    {classStudents
+                      .filter((s) => getRowDraft(s.id).attendance === "absent")
+                      .map((s) => (
+                        <span
+                          key={s.id}
+                          className="px-2 py-0.5 rounded-md bg-white border border-rose-200 font-bold text-rose-800"
+                        >
+                          {s.name}
+                        </span>
+                      ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBoardTab("attendance")}
+                    className="font-bold text-rose-700 hover:text-rose-950 underline cursor-pointer"
+                  >
+                    출결 탭에서 수정
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        ) : visibleStudents.filter((s) => getRowDraft(s.id).attendance !== "absent").length === 0 ? (
           <div className="bg-white border border-[#E4E4E7] rounded-2xl p-12 text-center space-y-2">
             <p className="text-[14px] font-bold text-[#111113]">
               {onlyIncomplete
-                ? "미입력 학생이 0명입니다! 모두 깔끔하게 완료되었습니다."
-                : "선택한 반에 등록된 학생이 없습니다."}
+                ? "과제·클리닉 미입력 학생이 0명입니다! 모두 깔끔하게 완료되었습니다."
+                : "선택한 반에 등록된 출석 학생이 없습니다."}
             </p>
             {onlyIncomplete && (
               <button
@@ -2602,18 +2980,14 @@ export default function AdminTodayBoardPage() {
               const d = getRowDraft(stu.id);
               const isDirty = Boolean(drafts[stu.id]);
               const isAbsent = d.attendance === "absent";
-              const validation = getRowValidation(d);
+              const validation = getClinicValidation(d);
               const allMissing = [...validation.missingRequired, ...validation.missingWarnings];
-              const qr = qrScoreByStudentId.get(stu.id);
-
-              const vocabNum = d.vocab_score.trim() === "" ? null : Number(d.vocab_score);
-              const isVocabSkipped = vocabNum === 0 && /미구매|미응시/.test(d.memo);
-              const needsRetest =
-                !isAbsent &&
-                vocabNum !== null &&
-                !Number.isNaN(vocabNum) &&
-                vocabNum < 90 &&
-                !isVocabSkipped;
+              const isSavedClinic = Boolean(
+                saved && saved.clinic_entered !== false && !isDirty && validation.isComplete
+              );
+              const hasSavedVocab = Boolean(
+                saved && saved.vocab_entered !== false && saved.attendance !== "absent"
+              );
               const needsClinicFollowup =
                 !isAbsent && (d.clinic_grade === "C" || d.clinic_grade === "incomplete");
 
@@ -2628,7 +3002,7 @@ export default function AdminTodayBoardPage() {
                       ? "border-rose-400 bg-rose-50/20"
                       : isDirty
                         ? "border-[#111113] bg-white shadow-sm"
-                        : saved && validation.isComplete
+                        : isSavedClinic
                           ? "border-emerald-200 bg-white"
                           : "border-[#E4E4E7] bg-white"
                   }`}
@@ -2636,7 +3010,7 @@ export default function AdminTodayBoardPage() {
                   {/* Card Header */}
                   <div
                     className={`px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b ${
-                      saved && !isDirty && validation.isComplete
+                      isSavedClinic
                         ? "bg-emerald-50/60 border-emerald-100"
                         : isDirty
                           ? "bg-amber-50/60 border-amber-100"
@@ -2648,7 +3022,7 @@ export default function AdminTodayBoardPage() {
                         {cls}
                       </span>
                       <span className="text-[15.5px] font-black text-[#111113]">{stu.name}</span>
-                      {d.attendance ? (
+                      {d.attendance && (
                         <button
                           type="button"
                           onClick={() => setBoardTab("attendance")}
@@ -2657,13 +3031,27 @@ export default function AdminTodayBoardPage() {
                         >
                           {ATTENDANCE_META[d.attendance].label}
                         </button>
+                      )}
+                      {hasSavedVocab && saved ? (
+                        <button
+                          type="button"
+                          onClick={() => setBoardTab("vocab")}
+                          title="단어시험 탭에서 수정"
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold border cursor-pointer tabular-nums ${
+                            saved.vocab_score >= 90
+                              ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
+                          }`}
+                        >
+                          단어 {saved.vocab_score}점
+                        </button>
                       ) : (
                         <button
                           type="button"
-                          onClick={() => patchRow(stu.id, { attendance: "present" })}
-                          className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
+                          onClick={() => setBoardTab("vocab")}
+                          className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10.5px] font-semibold hover:text-[#111113] cursor-pointer"
                         >
-                          출결 미체크 · 클릭해 출석
+                          단어 미입력
                         </button>
                       )}
                       {getStudentDateStatus(stu, recordDate).status === "first_day" && (
@@ -2672,7 +3060,7 @@ export default function AdminTodayBoardPage() {
                         </span>
                       )}
 
-                      {saved && saved.clinic_entered !== false && !isDirty && validation.isComplete ? (
+                      {isSavedClinic ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
                           <Check className="w-3 h-3" /> 입력 완료
                         </span>
@@ -2691,7 +3079,7 @@ export default function AdminTodayBoardPage() {
                       {isDirty && (
                         <button
                           type="button"
-                          onClick={() => handleSaveSingle(stu, false, false)}
+                          onClick={() => handleSaveSingle(stu, false, "clinic")}
                           disabled={savingId === stu.id}
                           className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#111113] hover:bg-[#27272A] text-white text-[12px] font-black cursor-pointer"
                         >
@@ -2702,195 +3090,13 @@ export default function AdminTodayBoardPage() {
                     </div>
                   </div>
 
-                  {/* Card Body: Vocab + Previous Homework + Clinic + Comment Memo */}
+                  {/* Card Body: Previous Homework + Clinic + Comment Memo ONLY */}
                   <div className="p-4 space-y-3">
-                    {isAbsent ? (
-                      <div className="rounded-xl bg-rose-50/70 border border-rose-200 px-3.5 py-3 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10.5px] font-black">
-                              결석 자동 연동
-                            </span>
-                            <span className="text-[12.5px] font-bold text-rose-900">
-                              복습 영상 + 단어 보충(재시험) + 클리닉(주간테스트) 보충이 자동 등록됩니다.
-                            </span>
-                          </div>
-                          <input
-                            type="text"
-                            value={d.memo}
-                            onChange={(e) => patchRow(stu.id, { memo: e.target.value })}
-                            placeholder="결석 사유·보충 메모 (선택)"
-                            className="flex-1 min-w-[200px] max-w-[340px] px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-[12px] outline-none"
-                          />
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-rose-200/70">
-                          <span className="text-[11px] font-black text-rose-800">
-                            보충 방식 (선택):
-                          </span>
-                          {CLINIC_FOLLOWUP_OPTIONS.map((opt) => {
-                            const selected = d.followup_plan === opt.key;
-                            return (
-                              <button
-                                key={opt.key}
-                                type="button"
-                                onClick={() =>
-                                  patchRow(stu.id, {
-                                    followup_plan: selected ? "" : opt.key,
-                                  })
-                                }
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                                  selected
-                                    ? "bg-[#111113] text-white border-[#111113]"
-                                    : "bg-white text-rose-900 border-rose-200 hover:border-[#111113]"
-                                }`}
-                              >
-                                {selected ? "✓ " : ""}
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                          {d.followup_plan === "custom_date" && (
-                            <input
-                              type="date"
-                              value={d.makeup_date}
-                              onChange={(e) => patchRow(stu.id, { makeup_date: e.target.value })}
-                              className="px-2 py-1 rounded-lg border border-rose-300 bg-white text-[11.5px] font-bold text-[#111113]"
-                            />
-                          )}
-                          <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-900">
-                            <span>단어 범위:</span>
-                            <input
-                              type="text"
-                              value={d.vocab_range}
-                              onChange={(e) => patchRow(stu.id, { vocab_range: e.target.value })}
-                              placeholder="예: 워마 Day 04–06"
-                              className="w-28 px-2 py-1 rounded-lg border border-rose-200 bg-white text-[11.5px] font-bold text-[#111113]"
-                            />
-                          </label>
-                          <label className="inline-flex items-center gap-1.5 ml-auto text-[11px] font-bold text-rose-900">
-                            <span>단어 보충일:</span>
-                            <input
-                              type="date"
-                              value={d.retest_date}
-                              onChange={(e) => patchRow(stu.id, { retest_date: e.target.value })}
-                              className="px-2 py-1 rounded-lg border border-rose-200 bg-white text-[11.5px] font-bold text-[#111113]"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        {/* STEP 1 (in Clinic tab): Vocab Score */}
-                        <div className="space-y-2">
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                            <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
-                              ① 단어 점수
-                            </span>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <div
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 ${
-                                  d.vocab_score.trim() === ""
-                                    ? "border-dashed border-rose-300 bg-rose-50/40"
-                                    : needsRetest
-                                      ? "border-amber-400 bg-amber-50"
-                                      : "border-[#111113] bg-white"
-                                }`}
-                              >
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  placeholder="점수"
-                                  value={d.vocab_score}
-                                  onChange={(e) =>
-                                    patchRow(stu.id, { vocab_score: e.target.value })
-                                  }
-                                  className="w-16 text-center text-[15px] font-black bg-transparent outline-none tabular-nums"
-                                />
-                                <span className="text-[12px] font-bold text-[#71717A]">/ 100점</span>
-                              </div>
-
-                              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/40 text-[12px]">
-                                <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                <input
-                                  type="text"
-                                  value={d.vocab_range}
-                                  onChange={(e) =>
-                                    patchRow(stu.id, { vocab_range: e.target.value })
-                                  }
-                                  placeholder="범위 (예: 워마 Day 07–09)"
-                                  className="w-28 bg-transparent font-bold text-indigo-950 outline-none placeholder:font-normal placeholder:text-indigo-400"
-                                />
-                              </label>
-
-                              <button
-                                type="button"
-                                onClick={() => patchRow(stu.id, { vocab_score: "100" })}
-                                className="px-3 py-2 rounded-xl bg-[#F4F4F5] hover:bg-[#111113] hover:text-white text-[12px] font-bold text-[#111113] cursor-pointer transition-colors"
-                              >
-                                100점
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  patchRow(stu.id, {
-                                    vocab_score: "0",
-                                    memo: d.memo.includes("단어 미응시")
-                                      ? d.memo
-                                      : d.memo.trim()
-                                        ? `${d.memo.trim()} / 단어 미응시`
-                                        : "단어 미응시",
-                                  })
-                                }
-                                className="px-3 py-2 rounded-xl bg-[#F4F4F5] hover:bg-[#52525B] hover:text-white text-[12px] font-bold text-[#52525B] cursor-pointer transition-colors"
-                              >
-                                미응시 (0점)
-                              </button>
-
-                              {qr && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    patchRow(stu.id, { vocab_score: String(qr.score) })
-                                  }
-                                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-600 text-indigo-800 hover:text-white border border-indigo-200 text-[12px] font-black cursor-pointer transition-colors"
-                                >
-                                  <QrCode className="w-3.5 h-3.5" />
-                                  QR {qr.score}점 적용
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {needsRetest && (
-                            <div className="sm:ml-[100px] flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-300">
-                              <span className="text-[12px] font-black text-amber-900">
-                                ⚠ 90점 미만 (재시험 대상) → 재시험 일자 선택:
-                              </span>
-                              <input
-                                type="date"
-                                value={d.retest_date}
-                                onChange={(e) =>
-                                  patchRow(stu.id, { retest_date: e.target.value })
-                                }
-                                className={`px-2.5 py-1 rounded-lg border text-[12.5px] font-bold bg-white outline-none ${
-                                  d.retest_date ? "border-amber-400" : "border-rose-400"
-                                }`}
-                              />
-                              {d.retest_date && (
-                                <span className="text-[11.5px] font-black text-amber-800">
-                                  ({formatKoreanShortDate(d.retest_date)})
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* STEP 2: Previous Homework */}
+                    <>
+                        {/* STEP 1: Previous Homework */}
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                           <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
-                            ② 이전 과제
+                            ① 이전 과제
                           </span>
                           <div className="flex-1 grid grid-cols-4 gap-1.5 max-w-[420px]">
                             {HOMEWORK_OPTIONS.map((hw) => {
@@ -2917,11 +3123,11 @@ export default function AdminTodayBoardPage() {
                           </div>
                         </div>
 
-                        {/* STEP 3: Clinic Grade + 4 Follow-up Options (when C or incomplete) */}
+                        {/* STEP 2: Clinic Grade + 4 Follow-up Options (when C or incomplete) */}
                         <div className="space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                             <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
-                              ③ 클리닉
+                              ② 클리닉
                             </span>
                             <div className="flex-1 grid grid-cols-4 gap-1.5 max-w-[460px]">
                               {CLINIC_OPTIONS.map((gr) => {
@@ -3007,11 +3213,11 @@ export default function AdminTodayBoardPage() {
                           )}
                         </div>
 
-                        {/* STEP 4: Comment Memo + Addable Custom Phrase Chips */}
+                        {/* STEP 3: Comment Memo + Addable Custom Phrase Chips */}
                         <div className="space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                             <span className="w-[92px] shrink-0 text-[12px] font-black text-[#3F3F46]">
-                              ④ 코멘트 메모
+                              ③ 코멘트 메모
                             </span>
                             <div className="flex-1 flex flex-wrap items-center gap-1.5">
                               <input
@@ -3171,7 +3377,6 @@ export default function AdminTodayBoardPage() {
                           )}
                         </div>
                       </>
-                    )}
                   </div>
                 </article>
               );
@@ -3247,7 +3452,7 @@ export default function AdminTodayBoardPage() {
         <div className="fixed bottom-16 md:bottom-5 right-4 sm:right-6 z-40">
           <button
             type="button"
-            onClick={() => handleBulkSave(false, boardTab === "attendance")}
+            onClick={() => handleBulkSave(false, boardTab)}
             disabled={bulkSaving}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#111113] hover:bg-[#27272A] text-white text-[13.5px] font-black shadow-xl border border-white/15 cursor-pointer transition-transform active:scale-95"
           >
@@ -3256,7 +3461,9 @@ export default function AdminTodayBoardPage() {
               ? "저장 중..."
               : boardTab === "attendance"
                 ? `출결 ${dirtyStudentIds.length}명 한 번에 저장`
-                : `단어·클리닉 ${dirtyStudentIds.length}명 한 번에 저장`}
+                : boardTab === "vocab"
+                  ? `단어 점수 ${dirtyStudentIds.length}명 한 번에 저장`
+                  : `과제·클리닉 ${dirtyStudentIds.length}명 한 번에 저장`}
           </button>
         </div>
       )}

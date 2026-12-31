@@ -33,6 +33,7 @@ type RecordInput = {
   record_date?: string;
   week_label?: string;
   attendance?: string;
+  vocab_entered?: boolean;
   clinic_entered?: boolean;
   vocab_score?: number;
   vocab_range?: string | null;
@@ -63,6 +64,7 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     record_date,
     week_label,
     attendance,
+    vocab_entered,
     clinic_entered,
     vocab_score,
     vocab_range,
@@ -86,10 +88,15 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
   } = item;
 
   const finalAttendance = attendance ?? existing?.attendance ?? "present";
+  const hasExplicitVocabData = vocab_score !== undefined;
   const hasExplicitClinicData =
-    vocab_score !== undefined ||
-    homework_status !== undefined ||
-    clinic_grade !== undefined;
+    homework_status !== undefined || clinic_grade !== undefined;
+  const finalVocabEntered =
+    vocab_entered === true || hasExplicitVocabData || finalAttendance === "absent"
+      ? true
+      : vocab_entered === false
+        ? Boolean(existing?.vocab_entered)
+        : existing?.vocab_entered ?? true;
   const finalClinicEntered =
     clinic_entered === true || hasExplicitClinicData || finalAttendance === "absent"
       ? true
@@ -111,9 +118,9 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
   const finalRetestReq =
     retest_required !== undefined
       ? Boolean(retest_required)
-      : existing?.retest_required !== undefined && !hasExplicitClinicData
+      : existing?.retest_required !== undefined && !hasExplicitVocabData
         ? Boolean(existing.retest_required)
-        : finalClinicEntered && finalAttendance !== "absent" && finalVocab < 90;
+        : finalVocabEntered && finalAttendance !== "absent" && finalVocab < 90;
   const finalRetestScore =
     retest_score !== undefined
       ? retest_score === null || retest_score === ""
@@ -186,6 +193,7 @@ function buildUpsertPayload(item: RecordInput, existing: Record<string, any> | n
     record_date: record_date!,
     week_label: week_label!,
     attendance: finalAttendance,
+    vocab_entered: finalVocabEntered,
     clinic_entered: finalClinicEntered,
     vocab_score: finalVocab,
     vocab_range: finalVocabRange,
