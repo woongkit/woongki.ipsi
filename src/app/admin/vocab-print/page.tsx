@@ -33,8 +33,10 @@ const QUICK_RANGES: Array<{ label: string; from: number; to: number }> = [
   { label: "Day 04–06", from: 4, to: 6 },
   { label: "Day 07–09", from: 7, to: 9 },
   { label: "Day 10–12", from: 10, to: 12 },
-  { label: "Day 13–15", from: 13, to: 15 },
-  { label: "Day 01–06 (2배)", from: 1, to: 6 },
+  { label: "Day 13–17 (5일)", from: 13, to: 17 },
+  { label: "Day 18–22 (5일)", from: 18, to: 22 },
+  { label: "Day 23–27 (5일)", from: 23, to: 27 },
+  { label: "Day 01–12 (누적)", from: 1, to: 12 },
 ];
 
 const ITEMS_PER_PAGE = 50;

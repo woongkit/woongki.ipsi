@@ -184,13 +184,18 @@ const VOCAB_CURRICULUM_ANCHORS: Record<
   교하1: { firstTestDate: "2026-12-26", classDays: [3, 6], daysPerSession: 3 },
 };
 
+// Starting 2027-01-04 (Mon), every regular session advances 5 Days (200 words) per test.
+const VOCAB_FIVE_DAY_START_DATE = "2027-01-04";
+
 function padTwo(n: number): string {
   return String(n).padStart(2, "0");
 }
 
 /**
- * Compute the scheduled WordMaster 수능 2000 range (e.g. "워마 Day 04–06")
- * for a given class and session date based on the winter-term curriculum cadence.
+ * Compute the scheduled WordMaster 수능 2000 range (e.g. "워마 Day 04–06", "워마 Day 13–17")
+ * for a given class and session date based on the winter-term curriculum cadence:
+ * - Through 2027-01-03: 3 Days per session
+ * - From 2027-01-04 onward: 5 Days per session
  */
 export function getScheduledVocabRange(
   className: string,
@@ -207,9 +212,21 @@ export function getScheduledVocabRange(
   const end = new Date(Date.UTC(ey, em - 1, ed));
 
   let sessionCount = 0;
+  let totalDaysBeforeLast = 0;
+  let lastStep = anchor.daysPerSession;
   let guard = 0;
+
   while (cur.getTime() <= end.getTime() && guard < 400) {
     if (anchor.classDays.includes(cur.getUTCDay())) {
+      const y = cur.getUTCFullYear();
+      const m = padTwo(cur.getUTCMonth() + 1);
+      const d = padTwo(cur.getUTCDate());
+      const curIso = `${y}-${m}-${d}`;
+      const step = curIso >= VOCAB_FIVE_DAY_START_DATE ? 5 : anchor.daysPerSession;
+      if (sessionCount > 0) {
+        totalDaysBeforeLast += lastStep;
+      }
+      lastStep = step;
       sessionCount += 1;
     }
     cur.setUTCDate(cur.getUTCDate() + 1);
@@ -218,9 +235,9 @@ export function getScheduledVocabRange(
 
   if (sessionCount <= 0) return null;
   const sessionIndex = sessionCount - 1;
-  const rawFrom = sessionIndex * anchor.daysPerSession + 1;
+  const rawFrom = totalDaysBeforeLast + 1;
   const fromDay = ((rawFrom - 1) % 50) + 1;
-  const toDay = Math.min(50, fromDay + anchor.daysPerSession - 1);
+  const toDay = Math.min(50, fromDay + lastStep - 1);
   const label =
     fromDay === toDay
       ? `워마 Day ${padTwo(fromDay)}`
